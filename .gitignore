@@ -1,0 +1,20 @@
+node_modules
+dist
+.work
+.DS_Store
+.env*
+*.log
+__pycache__
+
+# Local captures and full-size footage
+tools/visual/captures
+media/*
+!media/before-after.jpg
+docs/woodland.mp4
+
+# Earlier assets that the game no longer loads
+public/assets/pine_tree_01.webp
+public/assets/sky.webp
+public/assets/[1-6]-*.webp
+public/assets/uniform.webp
+public/assets/uniform-*.webp

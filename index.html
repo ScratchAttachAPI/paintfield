@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#11130f" />
+    <title>PAINTFIELD — Paintball Simulator</title>
+    <link rel="icon" href="/symbol.svg" />
+    <link rel="preload" href="/assets/woodland.webp" as="image" />
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="0"
+      height="0"
+      style="position: absolute"
+      aria-hidden="true"
+    >
+      <filter id="wet" x="-10%" y="-10%" width="120%" height="120%">
+        <feTurbulence type="fractalNoise" baseFrequency=".011" numOctaves="4" seed="4" />
+        <feDisplacementMap in="SourceGraphic" scale="95" xChannelSelector="R" yChannelSelector="G" />
+        <feGaussianBlur stdDeviation="1.1" />
+      </filter>
+    </svg>
+    <svg xmlns="http://www.w3.org/2000/svg" style="display: none">
+      <symbol id="volume" viewBox="0 0 24 24">
+        <path d="M11 4 5.8 8.5H2V16h3.8L11 20zM15 9q3 3 0 6m3.5-9q6 6 0 12" />
+      </symbol>
+      <symbol id="muted" viewBox="0 0 24 24">
+        <path d="M11 4 5.8 8.5H2V16h3.8L11 20zM16 9l6 6m0-6-6 6" />
+      </symbol>
+      <symbol id="expand" viewBox="0 0 24 24">
+        <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" />
+      </symbol>
+      <symbol id="minimize" viewBox="0 0 24 24">
+        <path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m16 0h-5v5" />
+      </symbol>
+      <symbol id="keyboard" viewBox="0 0 24 24">
+        <rect x="1" y="5" width="22" height="14" rx="2" />
+        <path
+          d="M5 9h.1M8.5 9h.1M12 9h.1M15.5 9h.1M19 9h.1M5 12h.1M8.5 12h.1M12 12h.1M15.5 12h.1M19 12h.1M8 15.3h8"
+        />
+      </symbol>
+      <symbol id="gear" viewBox="0 0 24 24">
+        <path
+          d="M9.5 3.5 10 2h4l.5 1.5a2.7 2.7 0 0 0 3.4 2l1.5-.3 2 3.5-1 1.1a3 3 0 0 0 0 4.4l1 1.1-2 3.5-1.5-.3a2.7 2.7 0 0 0-3.4 2L14 22h-4l-.5-1.5a2.7 2.7 0 0 0-3.4-2l-1.5.3-2-3.5 1-1.1a3 3 0 0 0 0-4.4l-1-1.1 2-3.5 1.5.3a2.7 2.7 0 0 0 3.4-2Z"
+        />
+        <circle cx="12" cy="12" r="3.3" />
+      </symbol>
+      <symbol id="pin" viewBox="0 0 24 24">
+        <path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 1 1 16 0Z" />
+        <circle cx="12" cy="10" r="2.6" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24">
+        <path d="m5 5 14 14M5 19 19 5" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path fill="currentColor" d="m5 3 15 9-15 9z" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24">
+        <path d="m5 5 7 7-7 7m8-14 7 7-7 7" />
+      </symbol>
+    </svg>
+    <main id="menu">
+      <div class="cover"></div>
+      <div id="dust"></div>
+      <header>
+        <img src="/symbol.svg" alt="PF" width="70" />
+        <nav>
+          <button
+            id="audio"
+            class="square"
+            title="Mute audio"
+            aria-label="Mute audio"
+          >
+            <svg><use href="#volume" /></svg>
+          </button>
+          <button
+            id="fullscreen"
+            class="square"
+            title="Full screen"
+            aria-label="Full screen"
+          >
+            <svg><use href="#expand" /></svg>
+          </button>
+        </nav>
+      </header>
+      <section id="home">
+        <h1>PAINTFIELD</h1>
+        <div class="tagline">PAINTBALL SIMULATOR</div>
+        <div class="actions">
+          <button class="primary" id="start">
+            <svg><use href="#play" /></svg><span>Play</span
+            ><svg class="arrow"><use href="#arrow" /></svg>
+          </button>
+          <button data-panel="settings">
+            <svg><use href="#gear" /></svg>Settings
+          </button>
+          <button data-panel="controls">
+            <svg><use href="#keyboard" /></svg>Controls
+          </button>
+        </div>
+      </section>
+      <footer>
+        <div class="version">
+          <i></i>OFFLINE MATCH <b></b> <span>v0.1.0</span>
+        </div>
+        <button id="matchInfo" data-panel="match" title="Match setup">
+          <div>
+            <strong
+              ><svg><use href="#pin" /></svg> Woodland</strong
+            ><span>Team elimination <em>•</em> 5v5</span>
+          </div>
+          <div id="preview"><canvas id="field"></canvas></div>
+        </button>
+      </footer>
+    </main>
+    <div id="game" hidden>
+      <div id="visor"></div>
+      <div id="splash"></div>
+      <section id="score">
+        <div><span id="gold"></span><b id="sa"></b></div>
+        <div id="timer">
+          <small id="round"></small><strong id="time"></strong>
+        </div>
+        <div><b id="sb"></b><span id="blue"></span></div>
+      </section>
+      <div id="reticle"></div>
+      <div id="notice"></div>
+      <div id="announce"></div>
+      <div id="ammo">
+        <div id="refill"></div>
+        <div><i></i><b id="balls"></b><span id="reserve"></span></div>
+        <progress max="1" id="energy"></progress>
+      </div>
+      <div id="watch"></div>
+      <div id="monitor"></div>
+    </div>
+    <dialog id="modal">
+      <button class="close square" aria-label="Back">
+        <svg><use href="#close" /></svg>
+      </button>
+      <section id="settings">
+        <h2>Settings</h2>
+        <label
+          >Graphics quality<select id="quality">
+            <option value="0">Performance</option>
+            <option value="1">Balanced</option>
+            <option value="2">High</option>
+          </select></label
+        >
+        <label
+          >Field of view<input
+            type="range"
+            min="52"
+            max="90"
+            id="fov" /><output></output
+        ></label>
+        <label>Helmet view<input type="checkbox" id="helmet" /></label>
+        <label
+          >Camera motion<input
+            type="range"
+            min="0"
+            max="100"
+            id="motion" /><output></output
+        ></label>
+        <label
+          >Sensitivity<input
+            type="range"
+            min="1"
+            max="100"
+            id="sensitivity" /><output></output
+        ></label>
+        <label
+          >Volume<input
+            type="range"
+            min="0"
+            max="100"
+            id="volumeLevel" /><output></output
+        ></label>
+        <label>Show performance<input type="checkbox" id="stats" /></label>
+        <button class="primary back">Done</button>
+      </section>
+      <section id="controls">
+        <h2>Controls</h2>
+        <label
+          >Move<span
+            ><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span
+          ></label
+        >
+        <label>Fire<kbd>Left mouse</kbd></label
+        ><label>Aim<kbd>Right mouse</kbd></label>
+        <label>Reload<kbd>R</kbd></label
+        ><label>Sprint<kbd>Shift</kbd></label> <label>Crouch<kbd>C</kbd></label
+        ><label>Dive or go prone<kbd>X</kbd></label
+        ><label>Jump<kbd>Space</kbd></label>
+        <label>Pause<kbd>Esc</kbd></label>
+        <button class="primary back">Back</button>
+      </section>
+      <section id="match">
+        <h2>Woodland</h2>
+        <p>Team elimination · 5v5</p>
+        <p>
+          You play for the yellow team. Mark the opponents in blue. One hit puts a
+          player out for the round. The side with more players left when time runs
+          out wins, or the first to eliminate the other team.
+        </p>
+        <label>Rounds<span>Best of 3</span></label>
+        <label
+          >Round length<select id="duration">
+            <option value="60">1 minute</option>
+            <option value="120">2 minutes</option>
+            <option value="180">3 minutes</option>
+            <option value="300">5 minutes</option>
+          </select></label
+        >
+        <label
+          >Bot skill<select id="difficulty">
+            <option value="0">Beginner</option>
+            <option value="1">Normal</option>
+            <option value="2">Advanced</option>
+          </select></label
+        >
+        <label
+          >Ball velocity<input
+            type="range"
+            min="65"
+            max="90"
+            id="velocity" /><output></output
+        ></label>
+        <button class="primary back">Done</button>
+      </section>
+      <section id="pause">
+        <h2>Paused</h2>
+        <div class="actions">
+          <button class="primary" id="resume">Resume</button
+          ><button data-panel="settings">Settings</button
+          ><button data-panel="controls">Controls</button
+          ><button class="leave">Main menu</button>
+        </div>
+      </section>
+      <section id="results">
+        <h2></h2>
+        <div id="summary"></div>
+        <div class="actions">
+          <button class="primary" id="again">Play again</button
+          ><button class="leave">Main menu</button>
+        </div>
+      </section>
+      <section id="error">
+        <h2>Could not start</h2>
+        <p></p>
+        <button class="primary" id="retry">Try again</button>
+      </section>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
