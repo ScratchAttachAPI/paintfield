@@ -5,12 +5,12 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 N = (33, 6, 45); ORG = np.array([-16., .2, -22.]); STEP = np.array([1., .8, 1.])
 SUN = np.array([.61, .69, -.83]); SUN /= np.linalg.norm(SUN)
-SUNE = np.array([6.6, 5.0, 3.35]); OFF = .5355 - np.arctan2(SUN[0], -SUN[2]) / 2 / np.pi
+SUNE = np.array([6.1, 5.05, 3.95]); OFF = .5355 - np.arctan2(SUN[0], -SUN[2]) / 2 / np.pi
 A = json.load(open(sys.argv[1])); sky = np.load(sys.argv[2]).clip(0, 24)
 C = np.array([b['p'] for b in A['boxes']]); H = np.array([b['half'] for b in A['boxes']])
-ALB = {2: (.17, .115, .075), 3: (.10, .07, .05), 5: (.14, .15, .07), 6: (.2, .17, .14)}
+ALB = {2: (.150, .134, .112), 3: (.095, .082, .066), 5: (.16, .16, .11), 6: (.17, .155, .13)}
 BA = np.array([ALB.get(b['material'], (.18, .15, .12)) for b in A['boxes']]); T = np.array(A['trees'])
-GROUND = np.array([.155, .115, .062]); LEAF = np.array([.035, .05, .018])
+GROUND = np.array([.100, .090, .074]); LEAF = np.array([.035, .05, .018])
 def skyrad(d):
     u = (OFF + np.arctan2(d[:, 0], -d[:, 2]) / 2 / np.pi) % 1; v = .5 - np.arcsin(d[:, 1].clip(-1, 1)) / np.pi
     return sky[(v * sky.shape[0]).astype(int).clip(0, sky.shape[0] - 1), (u * sky.shape[1]).astype(int) % sky.shape[1]]

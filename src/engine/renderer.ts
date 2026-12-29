@@ -113,7 +113,7 @@ export class Renderer {
       return { vertex, index, count: m.indices.length, items: [], casters: [] }
     })
     r.buffer = buffer(r.data.byteLength, GPUBufferUsage.VERTEX)
-    r.uniform = buffer(512, GPUBufferUsage.UNIFORM)
+    r.uniform = buffer(768, GPUBufferUsage.UNIFORM)
     const weights = buffer(skin.byteLength, GPUBufferUsage.STORAGE)
     device.queue.writeBuffer(weights, 0, skin)
     r.bones = buffer(BONES * 2 * 64, GPUBufferUsage.STORAGE)
@@ -393,6 +393,12 @@ export class Renderer {
         ).flat(),
         ...(camera.visor ?? [0, 0, 0, 0]),
         ...(camera.lens ?? [0, 0, 0, 0]),
+        ...Array.from({ length: 6 }, (_, i) => camera.splats?.[i] ?? [0, 0, 0, 0]).flat(),
+        ...Array.from({ length: 8 }, (_, i) => {
+          const o = camera.puffs?.[i]
+          return o ? [...o.p, o.r] : [0, 0, 0, 0]
+        }).flat(),
+        ...Array.from({ length: 8 }, (_, i) => camera.puffs?.[i]?.k ?? 0),
       ]),
     )
     this.old = { eye, axes: [x, y, z], t, ratio, time }
@@ -431,7 +437,7 @@ export class Renderer {
           Math.abs(item.p[0]) <= 32 &&
           Math.abs(item.p[2]) <= 32
         )
-          this.batches[item.lod?.shape ?? item.shape].casters.push(item)
+          this.batches[(item.lod ?? item.thin)?.shape ?? item.shape].casters.push(item)
         if (item.ghost) continue
         const d = sub(item.p, eye),
           far = Math.sqrt(dot(d, d))

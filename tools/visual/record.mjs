@@ -63,7 +63,7 @@ try {
     m.onEvent = (e) => {
       Math.random = native
       react(e)
-      log.events.push({ t: m.clock, kind: e.kind, p: [...e.p], id: e.player.id, material: e.material })
+      log.events.push({ t: m.clock, kind: e.kind, p: [...e.p], material: e.material, player: { id: e.player.id, speed: e.player.speed, prone: e.player.prone }, target: e.target && { id: e.target.id } })
       Math.random = rnd
     }
     m.step = (dt, input) => {
@@ -102,14 +102,17 @@ try {
     const rate = 48000, c = new OfflineAudioContext(2, Math.ceil(rate * seconds), rate)
     window.AudioContext = function () { return c }
     const { AudioSpace } = await import('/src/engine/audio.ts'), { sound } = await import('/src/game/sounds.ts')
-    const space = new AudioSpace(); space.start()
+    const { woodland } = await import('/src/game/arena.ts'), { trace } = await import('/src/engine/physics.ts')
+    const { boxes, perches } = woodland(), space = new AudioSpace()
+    space.perches = perches
+    space.blocked = (a, b) => !!trace(a, b.map((x, i) => x - a[i]), boxes, 0.02)
+    space.start(); await space.ready
     const ears = log.ears.filter((e) => e.t >= start && e.t - start < seconds)
     let i = log.events.findIndex((e) => e.t >= start)
     const act = (e) => {
-      space.listen(e.eye, e.forward, e.t, e.breath)
+      space.listen(e.eye, e.forward, e.breath)
       for (; i >= 0 && i < log.events.length && log.events[i].t <= e.t; i++) {
-        const { kind, p, id, material } = log.events[i]
-        sound(space, { kind, p, material, player: { id } })
+        sound(space, log.events[i])
       }
     }
     act(ears[0])

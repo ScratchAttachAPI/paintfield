@@ -54,5 +54,9 @@ export type Camera = {
   visor?: Four
   // Where the equipment points when the head is still catching up.
   aim?: [number, number]
+  // Dust and gas: centre and radius, then strength (negative for white gas).
+  puffs?: { p: V; r: number; k: number }[]
+  // Paint on the goggles: place on the lens, size (negative for team two), fade.
+  splats?: Four[]
   rest?: V
 }

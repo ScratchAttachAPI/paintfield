@@ -10,14 +10,16 @@ import {
   clamp,
 } from '../engine/math'
 import { move, trace, trajectory, type Box } from '../engine/physics'
-import { Tactics, decide } from './tactics'
+import { Tactics, Squad, decide, skills, mates } from './tactics'
 import { Navigation } from '../engine/navigation'
 export type Controls = { keys: Set<string>; fire: boolean; aim: boolean }
 export type Options = { duration: number; difficulty: number; velocity: number }
-export type Ball = { p: V; v: V; owner: Player }
+export type Ball = { p: V; v: V; owner: Player; passed?: Set<Player> }
 export type Event = {
   kind:
+    | 'start'
     | 'fire'
+    | 'pass'
     | 'hit'
     | 'step'
     | 'reload'
@@ -156,6 +158,7 @@ export class Match {
   winner = -1
   clock = 0
   nav: Navigation
+  squads = [new Squad(), new Squad()]
   onEvent = (e: Event) => {}
   constructor(
     public boxes: Box[],
@@ -169,6 +172,7 @@ export class Match {
     this.phase = 'ready'
     this.delay = 3
     this.balls = []
+    this.squads = [new Squad(), new Squad()]
     for (const a of this.players) {
       const s = a.team ? -1 : 1
       Object.assign(a, new Player(a.id), { tags: a.tags, shots: a.shots })
@@ -199,15 +203,7 @@ export class Match {
       if (listener.team === a.team || listener.out || listener === this.hero)
         continue
       const dist = len(sub(listener.p, p))
-      if (dist < 25) {
-        const uncertainty = 1.1 + dist * 0.16
-        listener.brain.noise = add(p, [
-          (Math.random() - 0.5) * uncertainty,
-          0,
-          (Math.random() - 0.5) * uncertainty,
-        ])
-        listener.brain.noiseTime = 2.7
-      }
+      if (dist < 27) listener.brain.hear(p, 1.2 + dist * 0.2, 3)
     }
     this.onEvent({ kind: 'fire', player: a, p })
   }
@@ -259,16 +255,26 @@ export class Match {
       this.rise(a)
     }
     a.stance(low ? 1.04 : 1.61, 13, dt)
-    const speed = a.prone > 0.4 ? 0.95 : low ? 1.95 : run ? 6.6 : input.aim ? 2.6 : 4.25
+    const speed =
+      a.prone > 0.4 ? 0.95 : low ? 1.95 : run ? 6.6 : input.aim ? 2.6 : 4.25
     if (a.dive <= 0)
-      for (const i of [0, 2]) a.v[i] = damp(a.v[i], dir[i] * speed, 13, dt)
-    if (down('Space') && a.prone < 0.2 && a.p[1] === 0 && a.v[1] === 0 && !low) {
+      for (const i of [0, 2])
+        a.v[i] = damp(a.v[i], dir[i] * speed, x || z ? 10 : 11.5, dt)
+    if (
+      down('Space') &&
+      a.prone < 0.2 &&
+      a.p[1] === 0 &&
+      a.v[1] === 0 &&
+      !low
+    ) {
       a.v[1] = 4.5
       input.keys.delete('Space')
     }
     if (down('KeyR') || !a.ammo) this.refill(a)
     if (input.fire && a.sprint < 0.42) {
-      const r = (0.006 + 0.0013 * a.speed) * (1 - 0.55 * a.ads) *
+      const r =
+        (0.006 + 0.0013 * a.speed) *
+        (1 - 0.55 * a.ads) *
         (a.dive > 0 ? 4 : 1 - 0.35 * a.prone)
       this.shoot(
         a,
@@ -279,19 +285,59 @@ export class Match {
       )
     }
   }
+  // The level applies to the opponents only.
+  private skill(team: number) {
+    return team ? (skills[this.options.difficulty] ?? skills[1]) : mates
+  }
+  // Running can be heard from afar, crouching only from close by.
+  private footstep(a: Player) {
+    this.onEvent({ p: a.p, player: a, kind: 'step' })
+    if (a.prone > 0.4) return
+    const loud =
+      a.eye < 1.25 ? 2.6 : a.speed > 4.9 ? 13 : a.speed > 2.8 ? 7.5 : 4.5
+    for (const b of this.players) {
+      if (
+        b.team === a.team ||
+        b.out ||
+        b === this.hero ||
+        b.brain.noiseTime > 2
+      )
+        continue
+      const dist = len(sub(b.p, a.p))
+      if (dist < loud * this.skill(b.team).hearing)
+        b.brain.hear(a.p, 0.6 + dist * 0.22, 2)
+    }
+  }
+  // Balls that miss by little keep heads down.
+  private whistle(ball: Ball, delta: V, t: number) {
+    const long = Math.max(1e-6, len(delta))
+    for (const a of this.players) {
+      if (a.out || a.team === ball.owner.team || ball.passed?.has(a)) continue
+      const d = sub(a.head, ball.p),
+        along = (d[0] * delta[0] + d[1] * delta[1] + d[2] * delta[2]) / long
+      if (along < 0 || along > long * t) continue
+      const p = add(ball.p, scale(delta, along / long)),
+        miss = len(sub(a.head, p))
+      if (miss > 1.3) continue
+      ;(ball.passed ??= new Set()).add(a)
+      a.brain.scare(ball.owner.p, 0.55 - miss * 0.25)
+      if (a === this.hero) this.onEvent({ kind: 'pass', player: ball.owner, p })
+    }
+  }
   private bot(a: Player, dt: number) {
-    decide(
-      a,
-      dt,
-      this.players,
-      this.nav,
-      this.boxes,
-      this.options.difficulty,
-      this.remaining,
-      this.options.velocity,
-      (dir) => this.shoot(a, dir),
-      () => this.onEvent({ kind: 'dive', player: a, p: a.p }),
-    )
+    decide(a, dt, {
+      players: this.players,
+      nav: this.nav,
+      boxes: this.boxes,
+      squad: this.squads[a.team],
+      skill: this.skill(a.team),
+      clock: this.clock,
+      remaining: this.remaining,
+      velocity: this.options.velocity,
+      fire: (dir) => this.shoot(a, dir),
+      dive: () => this.onEvent({ kind: 'dive', player: a, p: a.p }),
+      reload: () => this.refill(a),
+    })
     if (!a.ammo) this.refill(a)
   }
   private projectile(ball: Ball, dt: number) {
@@ -307,8 +353,18 @@ export class Match {
     const wall = trace(ball.p, delta, this.boxes, 0.009),
       contact = trace(ball.p, delta, body, 0.009)
     const hit = contact && (!wall || contact.t < wall.t) ? contact : wall
+    this.whistle(ball, delta, hit?.t ?? 1)
     if (hit) {
       const p = add(ball.p, scale(delta, hit.t))
+      // Paint on the cover next to someone.
+      for (const a of this.players)
+        if (
+          !a.out &&
+          a.team !== ball.owner.team &&
+          !ball.passed?.has(a) &&
+          len(sub(a.head, p)) < 1.2
+        )
+          a.brain.scare(ball.owner.p, 0.3)
       const target = owners[body.indexOf(hit.box)]
       if (target && target.team !== ball.owner.team) {
         target.out = true
@@ -365,8 +421,10 @@ export class Match {
     if (this.phase !== 'live') {
       this.delay -= dt
       if (this.delay <= 0) {
-        if (this.phase === 'ready') this.phase = 'live'
-        else if (Math.max(...this.score) >= 2 || this.round === 3)
+        if (this.phase === 'ready') {
+          this.phase = 'live'
+          this.onEvent({ kind: 'start', player: this.hero, p: this.hero.p })
+        } else if (Math.max(...this.score) >= 2 || this.round === 3)
           this.phase = 'over'
         else {
           this.round++
@@ -444,7 +502,7 @@ export class Match {
         Math.floor(prev / Math.PI) !== Math.floor(a.stride / Math.PI) &&
         a.v[1] === 0
       )
-        this.onEvent({ p: a.p, player: a, kind: 'step' })
+        this.footstep(a)
     }
     this.balls = this.balls.filter((b) => this.projectile(b, dt))
     const first = this.count(0),

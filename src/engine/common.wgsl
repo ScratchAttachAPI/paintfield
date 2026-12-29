@@ -4,10 +4,11 @@ struct View {
  jitter:vec4f, near:vec4f,
  oldEye:vec3f, oldTime:f32, oldRight:vec3f, oldFov:f32, oldUp:vec3f, oldAspect:f32, oldBack:vec3f, reset:f32,
  contacts:array<vec4f,16>,
- visor:vec4f, lens:vec4f
+ visor:vec4f, lens:vec4f,
+ splats:array<vec4f,6>, puffs:array<vec4f,8>, puffy:array<vec4f,2>
 }
 @group(0) @binding(0) var<uniform> cam:View;
-const SUN=vec3f(6.6,5.0,3.35);
+const SUN=vec3f(6.1,5.05,3.95);
 const PI=3.14159265;
 const NEAR=.022;
 // Keep the panorama's own sun aligned with the directional light.

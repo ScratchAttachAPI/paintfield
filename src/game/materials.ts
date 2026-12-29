@@ -2,18 +2,32 @@ import { bitmap, surface } from '../engine/textures'
 import { random } from '../engine/math'
 // Layer order is shared with world.wgsl.
 const ground = ['litter', 'moss', 'dirt', 'mud']
-const built = ['planks', 'bark', 'concrete', 'timber']
+const built = ['boards', 'trunk0', 'concrete', 'timber', 'trunk1', 'uniform3']
 export async function materials() {
   const big = [...ground, ...built]
   const plants = [
     'fern_02.webp',
     'grass_medium_01.webp',
-    'fir.webp',
-    'spruce.webp',
+    'fir-twigs.avif',
+    'nettle-a.avif',
     'grass-dry.avif',
   ]
-  const props = ['uniform2', 'rock', 'branch', 'debris']
-  const [sky, probes, bigA, bigB, cut, propA, propB] = await Promise.all([
+  const props = ['shrub', 'rock', 'branch', 'debris']
+  const scans = [
+    'weed',
+    'turf',
+    'stump',
+    'log',
+    'roots',
+    'tyre',
+    'barrel',
+    'drum',
+    'limb',
+    'twill',
+    'leather',
+    'webbing',
+  ]
+  const [sky, probes, bigA, bigB, cut, propA, propB, scanA, scanB] = await Promise.all([
     bitmap('sky-hdr.avif'),
     fetch('/assets/probes.bin').then((r) => r.arrayBuffer()),
     Promise.all(big.map((n) => bitmap(n + '-a.avif'))),
@@ -21,6 +35,8 @@ export async function materials() {
     Promise.all(plants.map(bitmap)),
     Promise.all(props.map((n) => bitmap(n + '-a.avif'))),
     Promise.all(props.map((n) => bitmap(n + '-b.avif'))),
+    Promise.all(scans.map((n) => bitmap(n + '-a.avif'))),
+    Promise.all(scans.map((n) => bitmap(n + '-b.avif'))),
   ])
   const stencil = surface()
   stencil.font = '800 202px "Barlow Condensed"'
@@ -63,7 +79,7 @@ export async function materials() {
     probes,
     bigA,
     bigB,
-    smallA: [...cut, ...propA, stencil.canvas, patches.canvas],
-    smallB: [none, none, none, none, none, ...propB, none, none],
+    smallA: [...cut, ...propA, stencil.canvas, patches.canvas, ...scanA],
+    smallB: [none, none, none, none, none, ...propB, none, none, ...scanB],
   }
 }

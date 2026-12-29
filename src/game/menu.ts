@@ -1,6 +1,32 @@
 import { random } from '../engine/math'
 export const el = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
+export const levels = [
+  ['Easy', 'Opponents react late, miss often and act alone'],
+  ['Normal', 'Opponents call out sightings and cover each other'],
+  ['Hard', 'Opponents flank, pin you down and hear you run'],
+  ['Expert', 'Fast, accurate and coordinated. No second chances'],
+]
+export function difficulty(choose: (level: number) => void) {
+  for (const box of document.querySelectorAll<HTMLElement>('.levels')) {
+    levels.forEach(([name], i) => {
+      const b = document.createElement('button')
+      b.textContent = name
+      b.onclick = () => choose(i)
+      box.append(b)
+    })
+    box.append(document.createElement('p'))
+  }
+}
+export function markLevel(level: number) {
+  for (const box of document.querySelectorAll<HTMLElement>('.levels')) {
+    box
+      .querySelectorAll('button')
+      .forEach((b, i) => b.setAttribute('aria-pressed', String(i === level)))
+    box.querySelector('p')!.textContent = levels[level][1]
+  }
+  el('levelName').textContent = levels[level][0]
+}
 export function decorate() {
   const rnd = random(701)
   const c = document.createElement('canvas')

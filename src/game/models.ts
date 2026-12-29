@@ -16,6 +16,9 @@ import {
 } from "../engine/pose";
 import { Scene, Shape as S } from "../engine/geometry";
 import {
+  basis,
+  direction,
+  
   type V,
   type Basis,
   add,
@@ -96,7 +99,7 @@ const rightHold = local([0, -0.083, 0.038], turn(0, 0.22)),
   leftHold = local([0, -0.085, -0.126]);
 const wrist = (side: number): V => [side * 0.066, -0.044, 0.082];
 function glove(s: Scene, at: Pose, shape: S) {
-  part(s, shape, at, 0x55564c, Finish.Glove, 0.86, 0.14);
+  part(s, shape, at, 0x494842, Finish.Glove, 0.74, 0.14);
   part(s, (shape + 2) as S, at, 0x1d2021, Finish.Polymer, 0.6, 0.14, {
     detail: true,
   });
@@ -443,7 +446,7 @@ export function camera(a: Player, time: number, fov: number): Camera {
 function forearm(s: Scene, elbow: V, end: V, team: number) {
   const at = local(end, alongZ(elbow, end, [0, 0, -1]));
   part(s, S.Sleeve, at, 0x5a5a4a, Finish.Camo, 0.9, 0.45, { far: false });
-  part(s, S.Gauntlet, at, 0x4b4c43, Finish.Glove, 0.86, 0.12, { far: false });
+  part(s, S.Gauntlet, at, 0x44433c, Finish.Glove, 0.86, 0.12, { far: false });
   part(s, S.Cuff, at, 0x1b1d1e, Finish.Polymer, 0.7, 0.1, { far: false });
   part(s, S.Piping, at, bands[team], Finish.Nylon, 0.7, 0.13, { far: false });
 }
@@ -614,6 +617,63 @@ function arms(s: Scene, cam: Camera, a: Player, time: number, sway: V) {
 export class Visuals {
   decals = new Scene();
   spray = new Scene();
+  private air: { p: V; v: V; r: number; grow: number; k: number; born: number; life: number }[] = [];
+  private lens: { at: [number, number]; size: number; born: number; life: number }[] = [];
+  private puff(p: V, now: number, r: number, k: number, life: number, v: V = [0, 0.12, 0], grow = 0.5) {
+    this.air.push({ p: [...p], v, r, grow, k, born: now, life });
+    if (this.air.length > 8) this.air.shift();
+  }
+  // Everything an event leaves in the air, whether or not it leaves paint.
+  react(e: Event, m: Match) {
+    const now = m.clock,
+      a = e.player;
+    const flat: V = [a.v[0] * 0.18, 0.16, a.v[2] * 0.18];
+    if (e.kind === "step" && a.speed > 3.4)
+      this.puff(add(a.p, [0, 0.07, 0]), now, 0.14, 0.05 + 0.035 * a.speed, 0.9, flat);
+    if (e.kind === "land")
+      for (const d of [-0.1, 0.45])
+        this.puff(
+          add(a.p, [a.v[0] * d * 0.3, 0.12, a.v[2] * d * 0.3]),
+          now,
+          0.3,
+          0.75,
+          1.6,
+          flat,
+          0.7,
+        );
+    if (e.kind === "fire") {
+      const f = a.forward,
+        side = direction(a.yaw + Math.PI / 2);
+      this.puff(
+        add(add(e.p, scale(f, 0.62)), add(scale(side, a.ads > 0.5 ? 0.02 : 0.1), [0, -0.05, 0])),
+        now,
+        0.035,
+        -0.12,
+        0.25,
+        add(scale(f, 1.5), [0, 0.15, 0]),
+        0.5,
+      );
+    }
+    if (e.kind !== "hit") return;
+    this.hit(e, now);
+    const n = e.normal!;
+    if (!e.target)
+      this.puff(add(e.p, scale(n, 0.05)), now, 0.06, n[1] > 0.9 ? 0.32 : 0.07, 0.6, scale(n, 0.4), 0.3);
+    // A ball that bursts near the face throws paint on the goggles.
+    const h = m.hero,
+      d = sub(e.p, h.head),
+      away = len(d);
+    if (h.out || a.team === h.team || away > 1.25 || dot(d, h.forward) < 0.1 * away) return;
+    const n0 = 1 + Math.floor((1.25 - away) * 2.4);
+    for (let i = 0; i < n0; i++)
+      this.lens.push({
+        at: [(Math.random() - 0.5) * 1.25, (Math.random() - 0.5) * 0.7],
+        size: (0.05 + Math.random() ** 2 * 0.1) * (a.team ? -1 : 1),
+        born: now,
+        life: 5 + Math.random() * 4,
+      });
+    this.lens = this.lens.slice(-6);
+  }
   hit(e: Event, now: number) {
     const n = e.normal!,
       c = paint[e.player.team];
@@ -628,30 +688,53 @@ export class Visuals {
       );
       mark.data[20] = now;
     }
-    for (let j = 0; j < 19; j++) {
-      const r = 0.007 + Math.random() * 0.022;
+    for (let j = 0; j < 34; j++) {
+      // Mostly mist, with a few heavy drops and scraps of shell.
+      const r = 0.0025 + Math.random() ** 3 * 0.009;
+      const push = 1 + 1.6 * Math.random();
+      const v = add(scale(n, Math.random() * 2.4), [
+        (Math.random() * 3 - 1.5) * push,
+        (Math.random() * 3 - 0.5) * push,
+        (Math.random() * 3 - 1.5) * push,
+      ]);
       const o = this.spray.put(
         S.Sphere,
         e.p,
-        [r, r, r],
+        [r, r, r * 1.9],
         c,
         13,
-        identity,
+        basis(unit(v)),
         0.24,
         now,
         false,
       );
-      const v = add(scale(n, Math.random() * 2), [
-        Math.random() * 3 - 1.5,
-        Math.random() * 3 - 0.5,
-        Math.random() * 3 - 1.5,
-      ]);
       o.data.splice(20, 3, ...v);
       o.r = 2;
     }
   }
   frame(m: Match, view: Player, cam: Camera, sway: V) {
     const dynamic = new Scene();
+    const age = (o: { born: number; life: number }) => (m.clock - o.born) / o.life;
+    this.air = this.air.filter((o) => age(o) < 1);
+    this.lens = this.lens.filter((o) => age(o) < 1);
+    cam.puffs = this.air.map((o) => {
+      const t = m.clock - o.born,
+        slow = (1 - Math.exp(-2.4 * t)) / 2.4;
+      return {
+        p: add(o.p, scale(o.v, slow)),
+        r: o.r + o.grow * (1 - Math.exp(-2.2 * t)),
+        k: o.k * (1 - age(o)) ** 1.6,
+      };
+    });
+    // The paint thins, runs a little and is wiped away at last.
+    cam.splats = view === m.hero
+      ? this.lens.map((o) => [
+          o.at[0],
+          o.at[1] + 0.03 * age(o),
+          o.size,
+          Math.min(1, (1 - age(o)) * 3),
+        ])
+      : [];
     for (const a of m.players)
       if (a !== view && (!a.out || m.clock - a.outAt < 2.15))
         athlete(dynamic, a, m.clock);
@@ -668,7 +751,7 @@ export class Visuals {
         false,
       );
     this.spray.items = this.spray.items.filter(
-      (i) => m.clock - i.data[11] < 0.32,
+      (i) => m.clock - i.data[11] < 0.42,
     );
     // Drawn last so that the other athletes keep their order from frame to frame.
     const own = dynamic.items.length;

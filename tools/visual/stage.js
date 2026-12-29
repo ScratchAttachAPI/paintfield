@@ -177,6 +177,21 @@ export const cameras = {
       pose(m.players[3], [-0.75, 0, 17.4], -0.5)
     },
   },
+  '13-corner': { hero: [[11.6, 0, 17.2], 2.36, { pitch: -0.24 }] },
+  '14-fence': { hero: [[11.9, 0, -1.4], 0.95, { pitch: -0.24 }] },
+  '15-paint': {
+    hero: [[2.6, 0, 16.4], -0.2, { pitch: -0.1 }],
+    setup(m) {
+      pose(m.players[4], [9, 0, 19], 0)
+      pose(m.players[5], [0.4, 0, 13.0], 2.75, { cycle: 0.22, ...running })
+      const at = (p, player, more) => m.onEvent({ p, player, ...more })
+      m.clock -= 0.12
+      at(m.hero.head, m.hero, { kind: 'fire' })
+      at([0.4, 0, 13.0], m.players[5], { kind: 'land' })
+      for (const x of [2.5, 2.7]) at([x, 1.5, 15.6], m.players[5], { kind: 'hit', normal: [0, 0, 1], material: 2 })
+      m.clock += 0.12
+    },
+  },
   '11-dive': { hero: [[2.9, 0, 18.9], -0.25, { pitch: -0.02 }], moving: true, dive: 20 },
   '8-motion': {
     hero: [[2.9, 0, 18.6], -0.2, { pitch: -0.03 }],
@@ -194,7 +209,7 @@ function setup(name, quality, scale) {
   m.phase = 'live'
   m.clock = 12
   const visuals = new models.Visuals()
-  m.onEvent = (e) => e.kind === 'hit' && visuals.hit(e, m.clock)
+  m.onEvent = (e) => (visuals.react ? visuals.react(e, m) : e.kind === 'hit' && visuals.hit(e, m.clock))
   const [p, yaw, more] = c.hero
   pose(m.hero, p, yaw, { eye: 1.61, ...more })
   c.setup?.(m)

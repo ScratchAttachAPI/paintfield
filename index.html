@@ -88,6 +88,7 @@
       <section id="home">
         <h1>PAINTFIELD</h1>
         <div class="tagline">PAINTBALL SIMULATOR</div>
+        <div class="levels" role="group" aria-label="Difficulty"></div>
         <div class="actions">
           <button class="primary" id="start">
             <svg><use href="#play" /></svg><span>Play</span
@@ -109,7 +110,7 @@
           <div>
             <strong
               ><svg><use href="#pin" /></svg> Woodland</strong
-            ><span>Team elimination <em>•</em> 5v5</span>
+            ><span>Team elimination <em>•</em> 5v5 <em>•</em> <b id="levelName"></b></span>
           </div>
           <div id="preview"><canvas id="field"></canvas></div>
         </button>
@@ -215,10 +216,11 @@
           </select></label
         >
         <label
-          >Bot skill<select id="difficulty">
-            <option value="0">Beginner</option>
+          >Difficulty<select id="difficulty">
+            <option value="0">Easy</option>
             <option value="1">Normal</option>
-            <option value="2">Advanced</option>
+            <option value="2">Hard</option>
+            <option value="3">Expert</option>
           </select></label
         >
         <label
@@ -232,6 +234,7 @@
       </section>
       <section id="pause">
         <h2>Paused</h2>
+        <div class="levels" role="group" aria-label="Difficulty"></div>
         <div class="actions">
           <button class="primary" id="resume">Resume</button
           ><button data-panel="settings">Settings</button
@@ -242,6 +245,7 @@
       <section id="results">
         <h2></h2>
         <div id="summary"></div>
+        <div class="levels" role="group" aria-label="Difficulty"></div>
         <div class="actions">
           <button class="primary" id="again">Play again</button
           ><button class="leave">Main menu</button>

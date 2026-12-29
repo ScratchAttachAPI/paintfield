@@ -1,10 +1,11 @@
 import './style.css'
 import { Renderer } from './engine/renderer'
 import { AudioSpace } from './engine/audio'
-import { type V, clamp, damp } from './engine/math'
+import { type V, clamp, damp, sub } from './engine/math'
+import { trace } from './engine/physics'
 import { woodland } from './game/arena'
 import { materials } from './game/materials'
-import { decorate, el } from './game/menu'
+import { decorate, difficulty, el, levels, markLevel } from './game/menu'
 import { sound } from './game/sounds'
 import { Match, type Controls } from './game/match'
 import { Visuals } from './game/models'
@@ -12,10 +13,12 @@ import { HeadCam, sight } from './game/headcam'
 import { hud, results, feedback, resetHUD } from './game/hud'
 
 decorate()
-const { world, boxes } = woodland()
+const { world, boxes, perches } = woodland()
 const canvas = el<HTMLCanvasElement>('field'),
   modal = el<HTMLDialogElement>('modal')
 const audio = new AudioSpace()
+audio.perches = perches
+audio.blocked = (from, to) => !!trace(from, sub(to, from), boxes, 0.02)
 const input: Controls = { keys: new Set(), fire: false, aim: false }
 const defaults = {
   quality: 1,
@@ -37,6 +40,7 @@ try {
     JSON.parse(localStorage.getItem('paintfield.v1') || '{}'),
   )
 } catch {}
+if (!levels[prefs.difficulty]) prefs.difficulty = defaults.difficulty
 let match: Match | undefined,
   visuals = new Visuals(),
   paused = false,
@@ -63,6 +67,7 @@ function settings() {
     localStorage.setItem('paintfield.v1', JSON.stringify(prefs))
   } catch {}
   el('game').classList.toggle('helmet', !!prefs.helmet)
+  markLevel(prefs.difficulty)
   audio.volume = prefs.muted ? 0 : prefs.volumeLevel / 100
   buttonIcon(
     'audio',
@@ -74,6 +79,12 @@ function settings() {
     renderer.scale = [0.69, 0.91, 1][prefs.quality]
   }
 }
+// The match reads the same settings, so a new level also applies after a pause.
+difficulty((level) => {
+  const field = el<HTMLSelectElement>('difficulty')
+  field.value = String(level)
+  field.dispatchEvent(new Event('input'))
+})
 for (const key of Object.keys(defaults) as (keyof typeof defaults)[]) {
   if (key === 'muted') continue
   const field = el<HTMLInputElement>(key)
@@ -193,9 +204,9 @@ async function play() {
   match = new Match(boxes, prefs)
   const m = match
   m.onEvent = (e) => {
-    sound(audio, e)
+    sound(audio, e, watch)
     feedback(e, m)
-    if (e.kind === 'hit') visuals.hit(e, m.clock)
+    visuals.react(e, m)
   }
   visuals = new Visuals()
   head = new HeadCam()
@@ -268,6 +279,19 @@ document.onpointerlockchange = () => {
   if (!document.pointerLockElement && match && !paused) pause()
 }
 window.onblur = pause
+// Browsers allow sound only after a click: the woods are heard from the first one.
+addEventListener(
+  'pointerdown',
+  () => {
+    audio.start()
+    settings()
+  },
+  { once: true },
+)
+document.addEventListener('click', (e) => {
+  if ((e.target as Element).closest?.('button'))
+    audio.play('click', { gain: 0.3, rate: 1.1, echo: 0 })
+})
 window.onkeydown = (e) => {
   if (!match || modal.open) return
   if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -358,7 +382,7 @@ function loop(now: number) {
     motion: prefs.motion / 100,
     fov: prefs.fov,
   })
-  audio.listen(cam.eye, a.forward, m.clock, 1 - a.energy)
+  audio.listen(cam.eye, a.forward, 1 - a.energy, !a.out)
   renderer.render(
     cam,
     m.clock,

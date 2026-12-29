@@ -64,8 +64,12 @@ export class Post {
       }
     }
     await Promise.all([
-      make('half', [0, 2, 3, 4, 5, 13, 14], [{ format: 'rgba8unorm' }, { format: HDR }]),
-      make('compose', [0, 1, 2, 3, 6, 7, 8, 9, 10, 11], [{ format: HDR }]),
+      make('half', [0, 2, 3, 4, 5, 6, 13, 14], [
+        { format: 'rgba8unorm' },
+        { format: HDR },
+        { format: HDR },
+      ]),
+      make('compose', [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 15], [{ format: HDR }]),
       make(
         'mote',
         [0, 2, 4, 5],
@@ -113,6 +117,7 @@ export class Post {
     make('motion', 'rg16float')
     make('occlusion', 'rgba8unorm', hw, hh)
     make('fog', HDR, hw, hh)
+    make('bounce', HDR, hw, hh)
     make('lit', HDR)
     make('history0', HDR)
     make('history1', HDR)
@@ -167,13 +172,14 @@ export class Post {
       old = 'history' + (1 - this.flip)
     this.flip = 1 - this.flip
     const scene = { 2: 'depth', 3: 'surface', 4: 'shadow' }
-    this.draw(enc, 'half', ['occlusion', 'fog'], scene)
+    this.draw(enc, 'half', ['occlusion', 'fog', 'bounce'], { ...scene, 6: 'color' })
     this.draw(enc, 'compose', ['lit'], {
       ...scene,
       6: 'color',
       7: 'ambient',
       8: 'fog',
       9: 'occlusion',
+      15: 'bounce',
     })
     if (motes) this.draw(enc, 'mote', ['lit'], scene, 'load', 4, motes)
     this.draw(enc, 'resolve', [now], {

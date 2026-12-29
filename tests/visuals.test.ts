@@ -4,7 +4,7 @@ import { projectSky } from '../src/engine/irradiance'
 import { Match } from '../src/game/match'
 import { Visuals, camera } from '../src/game/models'
 import { woodland } from '../src/game/arena'
-import { decide } from '../src/game/tactics'
+import { decide, skills } from '../src/game/tactics'
 import { type V } from '../src/engine/math'
 import motion from '../src/game/motion.json'
 
@@ -52,9 +52,19 @@ test('an opponent cannot acquire a hidden target and reacts before firing on a v
   m.hero.p = [0, 0, 0]
   const blocked = [{ p: [0, 1, -3] as V, half: [1, 1, 0.1] as V, material: 2 }]
   const perceive = (cover: boolean) =>
-    decide(a, 0.01, [m.hero, a], m.nav, cover ? blocked : [], 1, 120, 84, () =>
-      assert.fail('unexpected immediate shot'),
-    )
+    decide(a, 0.01, {
+      players: [m.hero, a],
+      nav: m.nav,
+      boxes: cover ? blocked : [],
+      squad: m.squads[1],
+      skill: skills[1],
+      clock: m.clock,
+      remaining: 120,
+      velocity: 84,
+      fire: () => assert.fail('unexpected immediate shot'),
+      dive: () => {},
+      reload: () => {},
+    })
   a.think = 0
   perceive(true)
   assert.equal(a.target, undefined)
@@ -63,13 +73,20 @@ test('an opponent cannot acquire a hidden target and reacts before firing on a v
   assert.equal(a.target, m.hero)
   assert.ok(a.reaction > 0.36)
 })
-test('trees have paired wood and leaf detail levels and matching wind anchors', () => {
+test('every part of a tree shares its wind anchor and its detail distance', () => {
   const trees = woodland().world.items.filter((o) => o.lod)
   assert.ok(trees.length > 100)
-  for (let i = 0; i < trees.length; i += 2) {
-    assert.deepEqual(trees[i].p, trees[i + 1].p)
-    assert.equal(trees[i].lod!.distance, trees[i + 1].lod!.distance)
-    assert.notEqual(trees[i].shape, trees[i].lod!.shape)
+  // Limbs, needles and, on tall trees, the trunk: every part of one tree must
+  // share its anchor and switch detail at the same distance.
+  const groups = new Map<string, typeof trees>()
+  for (const t of trees) groups.set(t.p.join(), [...(groups.get(t.p.join()) ?? []), t])
+  for (const parts of groups.values()) {
+    assert.ok(parts.length === 2 || parts.length === 3)
+    for (const t of parts) {
+      assert.equal(t.lod!.distance, parts[0].lod!.distance)
+      assert.notEqual(t.shape, t.lod!.shape)
+      assert.deepEqual(t.data.slice(0, 3), parts[0].data.slice(0, 3))
+    }
   }
 })
 

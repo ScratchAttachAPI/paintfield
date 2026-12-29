@@ -30,7 +30,7 @@ fn unoct(e:vec2f)->vec3f{
  let t=max(-n.z,0.);n.x+=select(t,-t,n.x>=0.);n.y+=select(t,-t,n.y>=0.);
  return normalize(n);
 }
-struct Half { @location(0) occ:vec4f, @location(1) fog:vec4f }
+struct Half { @location(0) occ:vec4f, @location(1) fog:vec4f, @location(2) bounce:vec4f }
 fn lit(p:vec3f)->f32{
  let q=sunClip(p,0);
  if(max(abs(q.x),abs(q.y))<.98){return textureSampleCompareLevel(shadow,pcf,q.xy*vec2f(.5,-.5)+.5,0,q.z-.0002);}
@@ -50,49 +50,65 @@ fn lit(p:vec3f)->f32{
  let p=cam.eye+dir*z;
  let grain=dither(v.p.xy);
  var o:Half;
- var ao=1.;var contact=1.;
+ var ao=1.;var contact=1.;var bounce=vec3f(0.);
  if(!sky && z<45.){
   let s=textureLoad(surface,pixel,0);let n=unoct(s.xy);
-  let radius=select(.85,.05,front);
-  let reach=clamp(radius/(z*2.*cam.fov)*size.y,3.,size.y*.22);
-  var sum=0.;var total=0.;
-  let slices=select(2,3,cam.quality>1.5);
+  // Visibility bitmask (Therrien et al. 2023): 32 sectors per slice. Thin things
+  // let light pass behind them, and each newly covered sector adds its colour.
+  let radius=select(2.4,.06,front);let thick=select(.22,.012,front);
+  let reach=clamp(radius/(z*2.*cam.fov)*size.y,4.,size.y*.34);
+  let slices=select(select(1,2,cam.quality>.5),3,cam.quality>1.5);let taps=select(5,9,cam.quality>1.5);
+  let view=-normalize(dir);var open=0.;
   for(var i=0;i<slices;i++){
    let a=(f32(i)+grain)*PI/f32(slices);let axis=vec2f(cos(a),sin(a));
+   let plane=normalize(cross(cam.right*axis.x-cam.up*axis.y,view));let tang=cross(view,plane);
+   let pn=n-plane*dot(n,plane);let tilt=atan2(dot(pn,tang),dot(pn,view));
+   var bits=0u;var close=0u;
    for(var side=-1.;side<2.;side+=2.){
-    var peak=0.;
-    for(var j=0;j<5;j++){
-     let t=(f32(j)+.35+.65*fract(grain*7.13+f32(j)*.37))/5.;
+    for(var j=0;j<taps;j++){
+     let t=(f32(j)+.25+.75*fract(grain*7.13+f32(j)*.37))/f32(taps);
      let q=vec2i(vec2f(pixel)+axis*side*max(1.5,t*t*reach));
-     if(any(q<vec2i(0)) || any(vec2f(q)>=size)){continue;}
+     if(any(q<vec2i(0)) || any(vec2f(q)>=size)){break;}
      let e=textureLoad(depths,q,0);
      if((e<.15)!=front || e>=1.){continue;}
      let w=cam.eye+ray((vec2f(q)+.5)/size)*meters(e)-p;
-     let len=length(w);
-     let fall=clamp(1.-len*len/(radius*radius),0.,1.);
-     peak=max(peak,(dot(w,n)/max(len,1e-4)-.09)*fall);
+     let len=length(w);if(len>radius || len<1e-4){continue;}
+     let f=w/len;let b=normalize(w-view*thick);
+     let ang=vec2f(acos(clamp(dot(f,view),-1.,1.))*sign(dot(f,tang)),acos(clamp(dot(b,view),-1.,1.))*sign(dot(b,tang)));
+     let h=clamp((ang-tilt)/PI+.5,vec2f(0.),vec2f(1.))*32.;
+     let lo=u32(min(h.x,h.y)+.5);let count=u32(max(h.x,h.y)+.5)-lo;
+     if(count==0u || lo>31u){continue;}
+     let mask=select((1u<<count)-1u,0xffffffffu,count>31u)<<lo;
+     let fresh=countOneBits(mask&~bits);bits|=mask;
+     if(len<select(1.0,.05,front)){close|=mask;}
+     let c=dot(n,f);
+     if(fresh>0u && c>.02){
+      let facing=max(0.,dot(unoct(textureLoad(surface,q,0).xy),-f));
+      bounce+=min(textureLoad(src,q,0).rgb,vec3f(5.))*(f32(fresh)*PI/32.*c*sqrt(1.-c*c)*smoothstep(0.,.25,facing));
+     }
     }
-    sum+=clamp(peak,0.,1.);total+=1.;
    }
+   open+=1.-f32(countOneBits(close))/32.;
   }
-  ao=clamp(1.-1.18*sum/total,0.,1.);ao=ao*ao*.25+ao*.75;
-  ao=mix(mix(ao,1.,.35*s.w),1.,smoothstep(30.,45.,z));
+  bounce/=f32(slices);ao=open/f32(slices);ao=mix(ao,ao*ao,.35);
+  let away=smoothstep(30.,45.,z);bounce*=1.-away;
+  ao=mix(mix(ao,1.,.35*s.w),1.,away);
   // Short march towards the sun closes the gap left by shadow bias.
   if(dot(n,cam.light)>0. && z<26.){
-   let span=select(.10+.012*z,.03,front);
-   for(var i=0;i<10;i++){
-    let w=p+n*.004+cam.light*span*(f32(i)+.3+.7*grain)/10.;
+   let span=select(.20+.016*z,.03,front);let count=select(10,18,cam.quality>1.5);
+   for(var i=0;i<count;i++){
+    let w=p+n*.004+cam.light*span*pow((f32(i)+.3+.7*grain)/f32(count),1.4);
     let q=project(w);
     if(any(abs(q.xy-.5)>vec2f(.5))){break;}
     let e=textureLoad(depths,vec2i(q.xy*size),0);
     if((e<.15)!=front){continue;}
     let gap=q.z-meters(e);
-    if(gap>.003+.0012*z && gap<select(.09,.02,front)){contact=mix(.0,1.,f32(i)/14.);break;}
+    if(gap>.003+.0012*z && gap<select(.09,.02,front)){contact=pow(f32(i)/f32(count),2.)*.8;break;}
    }
    if(s.w>.5){contact=mix(contact,1.,.5);}
   }
  }
- o.occ=vec4f(ao,contact,0.,1.);
+ o.occ=vec4f(ao,contact,0.,1.);o.bounce=vec4f(bounce,1.);
  // Height fog with drifting density, lit through the shadow cascades.
  let look=normalize(dir);let end=min(length(dir)*z,58.);
  let steps=select(select(10,16,cam.quality>.5),28,cam.quality>1.5);
@@ -113,6 +129,19 @@ fn lit(p:vec3f)->f32{
    light+=trans*(1.-depth)*glow;trans*=depth;
   }
  }
+ // Kicked-up dust and marker gas: soft balls with a closed-form thickness.
+ if(!front){for(var i=0;i<8;i++){
+  let k=cam.puffy[i/4][i%4];if(k==0.){continue;}
+  let c=cam.puffs[i];let oc=c.xyz-cam.eye;let b=dot(oc,look);let near=look*b-oc;let e=dot(near,near)/(c.w*c.w);
+  if(b<.05 || e>1.){continue;}
+  let w=cam.eye+look*min(b,end);
+  let curl=.35+1.3*fbm((w.xz+w.y*1.7)*(1.1/c.w)+f32(i)*7.3+c.w*2.);
+  let cover=smoothstep(-.6*c.w,.6*c.w,length(dir)*z-b)*smoothstep(.05,.5,b);
+  let a=1.-exp(-abs(k)*pow(1.-e,2.)*curl*cover);
+  let tone=select(vec3f(.46,.40,.33),vec3f(.80,.82,.85),k<0.);
+  let glow=tone*(SUN*lit(w)*(.10+phase*.55)+vec3f(.20,.22,.24));
+  light=light*(1.-a)+glow*a;trans*=1.-a;
+ }}
  o.fog=vec4f(light,trans);
  return o;
 }
@@ -139,14 +168,15 @@ fn hit(p:vec3f,r:vec3f,grain:f32)->vec4f{
  }
  return vec4f(0.);
 }
+@group(0) @binding(15) var bounced:texture_2d<f32>;
 @fragment fn compose(v:Quad)->@location(0) vec4f{
  let pixel=vec2i(v.p.xy);let d=textureLoad(depths,pixel,0);
- let base=textureLoad(src,pixel,0).rgb;
+ let lit4=textureLoad(src,pixel,0);let base=lit4.rgb;
  let z=meters(d);let front=d<.15;
  // Depth-aware upsample of the half-resolution buffers.
  let half=textureDimensions(occl);
  let c=(v.p.xy-1.)*.5;let i0=vec2i(floor(c));let f=fract(c);
- var occ=vec2f(0.);var fog=vec4f(0.);var total=0.;
+ var occ=vec2f(0.);var fog=vec4f(0.);var total=0.;var around=vec3f(0.);var ring=0.;var hide=0.;
  for(var j=0;j<4;j++){
   let o=vec2i(j&1,j>>1);let q=clamp(i0+o,vec2i(0),vec2i(half)-1);
   let e=textureLoad(depths,q*2,0);
@@ -155,9 +185,23 @@ fn hit(p:vec3f,r:vec3f,grain:f32)->vec4f{
   occ+=textureLoad(occl,q,0).xy*w;fog+=textureLoad(fogs,q,0)*w;total+=w;
  }
  occ/=total;fog/=total;
+ // The indirect terms are noisier: gather them over a wider, edge-aware window.
+ if(d<1.){
+  let n0=unoct(textureLoad(surface,pixel,0).xy);let mid=vec2i(round(c));
+  let wide=select(1,2,cam.quality>1.5);
+  for(var y=-wide;y<=wide;y++){for(var x=-wide;x<=wide;x++){
+   let q=clamp(mid+vec2i(x,y),vec2i(0),vec2i(half)-1);let e=textureLoad(depths,q*2,0);
+   if((e<.15)!=front || e>=1.){continue;}
+   let w=exp(-.22*f32(x*x+y*y))*pow(max(0.,dot(n0,unoct(textureLoad(surface,q*2,0).xy))),8.)/(1.+40.*abs(meters(e)-z)/z)+1e-5;
+   around+=textureLoad(bounced,q,0).rgb*w;hide+=textureLoad(occl,q,0).x*w;ring+=w;
+  }}
+  if(ring>0.){around/=ring;occ.x=hide/ring;}
+ }
  if(d>=1.){return vec4f(base*fog.a+fog.rgb,1.);}
  let ambient=textureLoad(aux,pixel,0);
  var color=max(base-ambient.rgb,vec3f(0.))*mix(1.,occ.y,.9)+ambient.rgb*occ.x;
+ // Tint of the surface is close to that of its own ambient light.
+ color+=around*lit4.a*mix(vec3f(1.),ambient.rgb/max(1e-4,luma(ambient.rgb)),.7);
  if(ambient.a>.02 && cam.quality>.5){
   let s=textureLoad(surface,pixel,0);
   let dir=normalize(ray(v.uv));let p=cam.eye+ray(v.uv)*z;
@@ -254,8 +298,8 @@ fn agx(c:vec3f)->vec3f{
  // Restrained look: a touch of contrast, warm lights and cool shade.
  let l=luma(y);
  y=pow(max(y,vec3f(0.)),vec3f(1.30))*1.06;
- y=mix(vec3f(luma(y)),y,1.13);
- y*=mix(vec3f(.975,1.,1.03),vec3f(1.02,1.,.965),smoothstep(.15,.7,l));
+ y=mix(vec3f(luma(y)),y,1.04);
+ y*=mix(vec3f(.985,1.,1.02),vec3f(1.01,1.,.985),smoothstep(.15,.7,l));
  return clamp(out*y,vec3f(0.),vec3f(1.));
 }
 // One texel that remembers how bright the view has been.
@@ -334,6 +378,20 @@ fn rim(uv:vec2f)->Rim{
   let glare=max(bloom-vec3f(.05),vec3f(0.));
   x+=glare*(.045*smear+.10*speck+.07*scratch)*helmet;
   x*=1.-.10*speck*helmet;
+  // Paint that burst close by: too near the eye to be sharp.
+  for(var i=0;i<6;i++){
+   let s=cam.splats[i];if(s.w<=0.){continue;}
+   let o=(g-s.xy)/abs(s.z);let r=length(o);if(r>2.2){continue;}
+   // A lumpy blot, loose droplets around it and one slow run downwards.
+   let seed=s.xy*37.;
+   let warp=o+.55*(vec2f(fbm(o*1.3+seed),fbm(o*1.3+seed+9.))-.5);
+   let body=smoothstep(.78,.18,length(warp)+.45*(fbm(o*2.6+seed)-.5));
+   let drops=smoothstep(.56,.70,fbm(o*3.1+seed+20.))*smoothstep(2.0,.7,r);
+   let drip=smoothstep(.24,.02,abs(o.x+.16*(noise(vec2f(o.y*1.4,seed.x))-.5)))*smoothstep(0.,.3,o.y)*smoothstep(1.8,.8,o.y);
+   let m=max(body,max(drops*.75,drip*.7))*min(1.,s.w)*helmet;
+   let hue=select(vec3f(.92,.55,.03),vec3f(.03,.50,.88),s.z<0.);
+   x=mix(x,hue*(bloom*.62+.05*luma(bloom)+.012),m*.90);
+  }
   // Breath condenses from the bottom up.
   let wet=cam.visor.w*smoothstep(-.12,.5,g.y+.16*(fbm(g*5.)-.5)+.12*abs(g.x));
   x=mix(x,bloom*.9+vec3f(.018,.02,.022),clamp(wet*.8,0.,.8));
@@ -348,6 +406,7 @@ fn rim(uv:vec2f)->Rim{
   x+=seen*lip*.09*helmet;
   x=mix(x,shell,smoothstep(-.013,.013,e.d)*helmet);
  }
- let film=agx(x*1.62*textureLoad(occl,vec2i(0),0).x);
+ // White balance of a camera set for daylight under trees.
+ let film=agx(x*vec3f(.965,1.,1.065)*1.62*textureLoad(occl,vec2i(0),0).x);
  return vec4f(film+(grain-.5)*(.010+.006*helmet-.006*luma(film)),1.);
 }

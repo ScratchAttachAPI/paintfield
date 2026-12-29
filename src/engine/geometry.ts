@@ -22,16 +22,60 @@ export const enum Shape {
   Sprig,
   Pod,
   Athlete,
-  Blade,
   Litter,
-  FirWood,
-  FirLeaf,
-  FirWoodLow,
-  FirLeafLow,
-  SpruceWood,
-  SpruceLeaf,
-  SpruceWoodLow,
-  SpruceLeafLow,
+  // Built from boards: warped, chipped and never quite the same.
+  Board,
+  BoardB,
+  BoardC,
+  Post,
+  PostB,
+  // The same five boards for the distance and for shadows.
+  BoardFar,
+  BoardFarB,
+  BoardFarC,
+  PostFar,
+  PostFarB,
+  Slab,
+  Flange,
+  Terrain,
+  // Scanned firs (tools/bake/trees.py); each near mesh precedes its far one.
+  TallLimb,
+  TallLimbFar,
+  TallLeaf,
+  TallLeafFar,
+  TallTrunk,
+  TallTrunkFar,
+  TallBLimb,
+  TallBLimbFar,
+  TallBLeaf,
+  TallBLeafFar,
+  TallBTrunk,
+  TallBTrunkFar,
+  YoungLimb,
+  YoungLimbFar,
+  YoungLeaf,
+  YoungLeafFar,
+  YoungBLimb,
+  YoungBLimbFar,
+  YoungBLeaf,
+  YoungBLeafFar,
+  YoungCLimb,
+  YoungCLimbFar,
+  YoungCLeaf,
+  YoungCLeafFar,
+  Stump,
+  Log,
+  Roots,
+  Tyre,
+  Barrel,
+  Drum,
+  Shrub,
+  ShrubB,
+  Nettle,
+  Weed,
+  WeedB,
+  Turf,
+  TurfFar,
   Rock,
   RockB,
   RockC,
@@ -132,7 +176,13 @@ export class Scene {
       ((color >> 8) & 255) / 255,
       (color & 255) / 255,
       // Tells the shader how to unwrap planks and round their edges.
-      shape === Shape.Box ? 1 : shape === Shape.Cylinder ? 2 : 0,
+      shape === Shape.Box
+        ? 1
+        : shape === Shape.Cylinder
+          ? 2
+          : shape >= Shape.Board && shape <= Shape.Flange
+            ? 3
+            : 0,
       0,
       0,
       0,
@@ -238,7 +288,7 @@ function spindle(type: number) {
     [0, 0.5, 0, 1],
   ];
   return mesh(
-    grid(cylinder ? 20 : 18, cylinder ? 5 : 12, (u, v) => {
+    grid(cylinder ? 28 : 18, cylinder ? 5 : 12, (u, v) => {
       const a = u * Math.PI * 2,
         s = Math.sin(a),
         c = Math.cos(a),
@@ -257,6 +307,228 @@ function spindle(type: number) {
       ];
     }),
   );
+}
+// Smooth noise along one line, for edges that wander.
+function wander(seed: number) {
+  const rnd = random(seed),
+    knots = Array.from({ length: 64 }, () => rnd() * 2 - 1);
+  return (t: number) => {
+    const i = Math.floor(t),
+      f = t - i,
+      u = f * f * (3 - 2 * f);
+    return (
+      knots[((i % 64) + 64) % 64] * (1 - u) + knots[(((i + 1) % 64) + 64) % 64] * u
+    );
+  };
+}
+// Fills in normals from the triangles; vertices are not shared between faces.
+function facet(m: { v: number[]; i: number[] }) {
+  const n = new Float32Array(m.v.length);
+  const at = (i: number): V => [m.v[i * 8], m.v[i * 8 + 1], m.v[i * 8 + 2]];
+  for (let k = 0; k < m.i.length; k += 3) {
+    const [a, b, c] = [m.i[k], m.i[k + 1], m.i[k + 2]];
+    const q = cross(sub(at(b), at(a)), sub(at(c), at(a)));
+    for (const i of [a, b, c]) for (const d of [0, 1, 2]) n[i * 8 + d] += q[d];
+  }
+  for (let i = 0; i < m.v.length; i += 8) {
+    const q = unit([n[i], n[i + 1], n[i + 2]]);
+    for (const d of [0, 1, 2]) m.v[i + 3 + d] = q[d];
+  }
+  return m;
+}
+// One sawn board along x, in a unit box so that any size can be drawn from it.
+// u carries 2 + the face's axis: the shader unwraps the grain with it.
+function board(
+  seed: number,
+  edge: number,
+  bow: number,
+  chip: number,
+  steps = [26, 6, 3],
+) {
+  const rnd = random(900 + seed * 77);
+  const [top, low, warp, twist, face] = [1, 2, 3, 4, 5].map((k) =>
+    wander(seed * 31 + k),
+  );
+  const chips = Array.from({ length: 7 }, () => ({
+    x: rnd() - 0.5,
+    y: rnd() < 0.5 ? 1 : -1,
+    z: rnd() < 0.5 ? 1 : -1,
+    w: 0.008 + rnd() * 0.022,
+    d: chip * (0.4 + rnd()),
+  }));
+  // Boards split and wear most at their ends.
+  for (const x of [-0.5, 0.5])
+    chips.push({ x, y: rnd() < 0.5 ? 1 : -1, z: 1, w: 0.02, d: chip * 1.6 });
+  const shape = (x: number, y: number, z: number): V => {
+    const sy = Math.sign(y),
+      ey = Math.abs(y) * 2,
+      ez = Math.abs(z) * 2;
+    let h = y + edge * ey * ey * ((y > 0 ? top(x * 9 + 20) : low(x * 9 + 20)) +
+          0.45 * (y > 0 ? low(x * 31 + 7) : top(x * 31 + 7)));
+    let d = z;
+    for (const c of chips) {
+      const near = Math.exp(-(((x - c.x) / c.w) ** 2));
+      if (sy === c.y) h -= sy * c.d * near * ey ** 6 * (z * c.z > 0 ? 1 : 0.35);
+      if (z * c.z > 0) d -= Math.sign(z) * c.d * near * ez ** 4 * ey ** 6;
+    }
+    // Rounded arrises, then the slow bow and twist of dry timber.
+    const round = 0.09 * ey ** 10 * ez ** 10;
+    h -= sy * round * 0.45;
+    d -= Math.sign(z) * round;
+    d += bow * (warp(x * 2.2 + 9) * 0.6 + twist(x * 1.7 + 4) * y * 1.1);
+    d += 0.03 * face(x * 13 + y * 5 + 30) * (bow > 0.1 ? 1 : 0.25);
+    return [x + 0.0025 * low(y * 9 + z * 3 + 40) * Math.abs(x) * 2, h, d];
+  };
+  const m = { v: [] as number[], i: [] as number[] };
+  // Denser towards the edges, where the shape changes.
+  const ease = (t: number) => {
+    const u = t * 2 - 1;
+    return 0.5 * Math.sign(u) * (1 - (1 - Math.abs(u)) ** 1.8);
+  };
+  for (const axis of [0, 1, 2])
+    for (const s of [-1, 1]) {
+      const a = (axis + 1) % 3,
+        b = (axis + 2) % 3;
+      grid(
+        steps[a],
+        steps[b],
+        (u, v) => {
+          const p: V = [0, 0, 0];
+          p[axis] = s * 0.5;
+          p[a] = (a === 0 ? u - 0.5 : ease(u)) * s;
+          p[b] = b === 0 ? v - 0.5 : ease(v);
+          return [...shape(...p), 0, 0, 0, 2 + axis, 0];
+        },
+        m,
+      );
+    }
+  // grid() winds for a flipped v, so turn the triangles outwards.
+  return mesh(facet(outward(m)));
+}
+function outward(m: { v: number[]; i: number[] }) {
+  for (let k = 0; k < m.i.length; k += 3) {
+    const p = [0, 1, 2].map((j): V => {
+      const i = m.i[k + j] * 8;
+      return [m.v[i], m.v[i + 1], m.v[i + 2]];
+    });
+    const axis = m.v[m.i[k] * 8 + 6] - 2;
+    const n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+    if (n[axis] * (p[0][axis] + p[1][axis] + p[2][axis]) < 0)
+      [m.i[k + 1], m.i[k + 2]] = [m.i[k + 2], m.i[k + 1]];
+  }
+  return m;
+}
+// The end of a cable reel: nine planks sawn to a circle.
+function flange() {
+  const m = { v: [] as number[], i: [] as number[] },
+    rnd = random(61),
+    n = 9;
+  for (let k = 0; k < n; k++) {
+    const gap = 0.0025 + rnd() * 0.003,
+      a = -0.5 + k / n + gap,
+      b = -0.5 + (k + 1) / n - gap,
+      lift = (rnd() - 0.5) * 0.09;
+    const half = (z: number) => Math.sqrt(Math.max(0.0004, 0.25 - z * z));
+    for (const s of [-1, 1])
+      grid(
+        14,
+        6,
+        (u, v) => {
+          const z = a + (b - a) * v,
+            x = (u - 0.5) * 2 * half(z),
+            e = Math.max(Math.abs(v * 2 - 1), Math.abs(u * 2 - 1)) ** 12;
+          return [x, s * (0.5 - 0.07 * e) + lift, z, 0, 0, 0, 3, k + 1];
+        },
+        m,
+      );
+    for (const s of [-1, 1]) {
+      grid(6, 2, (u, v) => {
+        const z = a + (b - a) * u;
+        return [s * half(z), (v - 0.5) * 0.9 + lift, z, 0, 0, 0, 2, k + 1];
+      }, m);
+      grid(14, 1, (u, v) => {
+        const z = s < 0 ? a : b;
+        return [(u - 0.5) * 2 * half(z), (v - 0.5) * 0.9 + lift, z, 0, 0, 0, 4, k + 1];
+      }, m);
+    }
+  }
+  return mesh(facet(outwardFrom(m, n)));
+}
+function outwardFrom(m: { v: number[]; i: number[] }, n: number) {
+  for (let k = 0; k < m.i.length; k += 3) {
+    const p = [0, 1, 2].map((j): V => {
+      const i = m.i[k + j] * 8;
+      return [m.v[i], m.v[i + 1], m.v[i + 2]];
+    });
+    const axis = m.v[m.i[k] * 8 + 6] - 2;
+    const c = scale(add(add(p[0], p[1]), p[2]), 1 / 3);
+    const lane = -0.5 + (Math.floor((c[2] + 0.5) * n) + 0.5) / n;
+    const side = axis === 2 ? c[2] - lane : c[axis];
+    const q = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+    if (q[axis] * side < 0) [m.i[k + 1], m.i[k + 2]] = [m.i[k + 2], m.i[k + 1]];
+  }
+  return m;
+}
+// Gentle bumps inside the field, a bank behind the fence. Collisions stay flat,
+// so the playable part never departs more than three centimetres from zero.
+export function relief(x: number, z: number) {
+  const s = Math.sin,
+    c = Math.cos;
+  const soft =
+    0.012 * s(x * 0.83 + 1.3 * s(z * 0.41)) * c(z * 0.71 + 0.9) +
+    0.008 * s(x * 2.3 + z * 1.1) * s(z * 1.9 - x * 0.7) +
+    0.004 * s(x * 5.1 + 2 * s(z * 1.7)) * c(z * 4.3) -
+    0.006;
+  const out = Math.max(0, Math.hypot(Math.max(0, Math.abs(x) - 16), Math.max(0, Math.abs(z) - 22)));
+  const bank = 1 - Math.exp(-((out / 9) ** 2));
+  return (
+    soft +
+    bank * (1.1 + 0.5 * s(x * 0.19 + 2) * c(z * 0.16) + 0.35 * s(x * 0.4 + z * 0.33)) +
+    0.02 * out
+  );
+}
+function terrain() {
+  const line = (inner: number, step: number) => {
+    const a: number[] = [];
+    for (let t = -inner; t <= inner + 1e-6; t += step) a.push(t);
+    for (let t = inner, d = step; t < 55; ) {
+      d = Math.min(1.6, d * 1.25);
+      t = Math.min(55, t + d);
+      a.push(t);
+      a.unshift(-t);
+    }
+    return a;
+  };
+  const xs = line(17, 0.2),
+    zs = line(23, 0.2);
+  const vertices = new Float32Array(xs.length * zs.length * 8),
+    indices: number[] = [];
+  zs.forEach((z, j) =>
+    xs.forEach((x, i) => {
+      const at = j * xs.length + i,
+        e = 0.05;
+      vertices.set(
+        [
+          x,
+          relief(x, z),
+          z,
+          ...unit([
+            relief(x - e, z) - relief(x + e, z),
+            2 * e,
+            relief(x, z - e) - relief(x, z + e),
+          ]),
+          0,
+          0,
+        ],
+        at * 8,
+      );
+      if (i + 1 < xs.length && j + 1 < zs.length) {
+        const w = xs.length;
+        indices.push(at, at + w, at + 1, at + 1, at + w, at + w + 1);
+      }
+    }),
+  );
+  return { vertices, indices: new Uint32Array(indices) };
 }
 async function load(name: string): Promise<Mesh> {
   const a = new Float32Array(
@@ -305,12 +577,35 @@ export async function shapes() {
     spindle(2),
     load("athlete"),
     ...groundMeshes(),
-    ...["fir", "spruce"].flatMap((name) =>
-      [0, 1].flatMap((i) =>
-        ["wood", "leaf"].map((part) => load(name + i + part)),
+    ...[
+      [26, 6, 3],
+      [9, 3, 1],
+    ].flatMap((steps) => [
+      ...[0, 1, 2].map((i) => board(i, 0.016, 0.16, 0.085, steps)),
+      ...[3, 4].map((i) => board(i, 0.012, 0.05, 0.045, steps)),
+    ]),
+    board(5, 0.012, 0.012, 0.024),
+    flange(),
+    terrain(),
+    ...["tall0", "tall1", "young0", "young1", "young2"].flatMap((tree) =>
+      (tree[0] === "t" ? ["limb", "leaf", "trunk"] : ["limb", "leaf"]).flatMap(
+        (part) => [load(tree + part), load(tree + part + "-far")],
       ),
     ),
     ...[
+      "stump",
+      "log",
+      "roots",
+      "tyre",
+      "barrel",
+      "drum",
+      "shrub0",
+      "shrub1",
+      "nettle",
+      "weed0",
+      "weed1",
+      "turf",
+      "turf-far",
       "rock0",
       "rock1",
       "rock2",
@@ -352,34 +647,7 @@ const sculpted = [
 ];
 const held = ["sleeve", "gauntlet", "cuff", "piping", "pod"];
 function groundMeshes(): Mesh[] {
-  const blades = { v: [] as number[], i: [] as number[] },
-    rng = random(38);
-  for (let i = 0; i < 52; i++) {
-    const a = rng() * 6.28,
-      x = rng() - 0.5,
-      z = rng() - 0.5,
-      h = 0.26 + rng() * 0.74,
-      r = 0.04 + rng() * 0.32,
-      w = 0.007 + rng() * 0.008;
-    grid(
-      1,
-      3,
-      (u, v) => {
-        const bend = r * v * v;
-        return [
-          x + bend * Math.sin(a) + (u - 0.5) * w * (1.05 - v) * Math.cos(a),
-          v * h,
-          z + bend * Math.cos(a) - (u - 0.5) * w * (1.05 - v) * Math.sin(a),
-          Math.sin(a),
-          0.5 + v,
-          Math.cos(a),
-          u,
-          v,
-        ];
-      },
-      blades,
-    );
-  }
+  const rng = random(38);
   // Curled leaf litter, twigs and needles, batched by patch.
   const litter = { v: [] as number[], i: [] as number[] };
   for (let i = 0; i < 64; i++) {
@@ -414,5 +682,5 @@ function groundMeshes(): Mesh[] {
       litter,
     );
   }
-  return [mesh(blades), mesh(litter)];
+  return [mesh(litter)];
 }

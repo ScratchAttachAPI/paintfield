@@ -21,14 +21,36 @@ node tools/bake/simplify.mjs raw public/assets <meshoptimizer package folder>
 
 The first script needs numpy. The second uses [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT) offline, and the game does not ship it.
 
-## Trees and athletes
+## Trees
 
-[initcore's post](https://x.com/initcore/status/2136652927788101985) prompted the use of [TreeGen 2.30.0](https://github.com/SamG-Coder/ProcThreeTree/releases/tag/v2.30.0). The Douglas Fir and Norway Spruce meshes and textures were generated offline with it and converted into the fir* and spruce* files. The [MIT licence](public/assets/TreeGen-LICENSE.txt) ships with the game. The generator depends on Three.js internally. Neither is part of the game or its build.
+The firs are Poly Haven scans. The originals model every needle, up to four million triangles per tree, but each tree repeats only seven different twigs. [trees.py](tools/bake/trees.py) finds every twig, renders each of the seven once into an atlas, and puts a bent card exactly where every twig used to be. [scans.mjs](tools/bake/scans.mjs) simplifies the wood and the other scanned props, and [scanpack.py](tools/bake/scanpack.py) packs their textures.
 
-Generation used a height of 15 m, a radius of 0.263 m, curvature 0.17, lean 0.02 and 1024 px maps. Douglas Fir used seed 273, crown start 0.43, 43 branches, spread 0.435 and detail factors 0.205 and 0.009. Norway Spruce used 796, 0.15, 44, 0.4, 0.092 and 0.006. Scale, rotation, tint and wind vary per instance.
+```sh
+python tools/bake/trees.py <downloads/mod> raw public/assets
+node tools/bake/scans.mjs <downloads/mod> raw public/assets <meshoptimizer package folder>
+python tools/bake/scanpack.py <downloads> raw public/assets
+```
 
-The athletes' body, uniform, and walk and run cycles were adapted from [Female Soldier by Grab3D](https://grab3d.com/models/characters/female-soldier/), offered under CC0. The mesh was reduced, and its head and hands were replaced with our own equipment. Weights, textures and motion tracks were converted to the engine's format.
+## Boards and ground
 
-The arena structures are original procedural models. Audio is synthesised at run time with Web Audio.
+Barricades are built board by board. The engine generates five board shapes with bow, chips and split ends, and [planks.py](tools/bake/planks.py) lays photographed boards out in strips so that every board wears one whole real board. The visible ground rolls by up to three centimetres. Collisions stay flat.
+
+## Athletes
+
+The athletes' body, uniform, and walk and run cycles were adapted from [Female Soldier by Grab3D](https://grab3d.com/models/characters/female-soldier/), offered under CC0. [uniform.py](tools/bake/uniform.py) cuts the body out of the 800,000 triangle scan and transfers its folds to the 64,000 triangle game mesh as a normal map. The head and hands were replaced with our own equipment. Weights and motion tracks were converted to the engine's format.
+
+## Light
+
+Bounced light combines the baked probes with a screen-space pass based on [Screen Space Indirect Lighting with Visibility Bitmask](https://arxiv.org/abs/2301.11376) (Therrien, Levesque and Gilet, 2023), written from scratch in WGSL. After changing the arena, bake the probes again with [arena.ts](tools/bake/arena.ts) and [probes.py](tools/bake/probes.py).
+
+The reels, walls and field house are original procedural models. 
+
+## Sound
+
+Shots, impacts, footsteps, breath, birds and wind are field recordings by Joseph Sardin, including real paintball markers firing at wood and at metal drums. [sounds.py](tools/bake/sounds.py) cuts single sounds out of them, levels them and packs them into one file. [audio.ts](src/engine/audio.ts) places them in space: distance dulls and delays a sound, walls muffle it, and the woods and the hut answer with their own echo. A few quiet layers, such as the thump of a shot and a ball passing the mask, are synthesised.
+
+```sh
+python tools/bake/sounds.py <recordings> public/assets
+```
 
 Anton, Barlow Condensed and Inter are distributed through the Fontsource packages. Their licence texts are in public/licenses.

@@ -19,7 +19,7 @@ npm run dev
 
 Open the local address printed by Vite and click **Play**. The arena needs WebGPU and a secure context such as localhost or HTTPS. All assets are local, so after installation the match runs without external services.
 
-Select **Woodland** in the lower right corner to set the round length, bot skill and ball velocity. The defaults are two minutes per round, normal skill and 84 m/s. A team wins by eliminating every opponent or by having more athletes left at the end. Draws score nothing. The match ends at two points or after three rounds.
+Select **Woodland** in the lower right corner to set the round length and ball velocity. The defaults are two minutes per round and 84 m/s. Choose **Easy**, **Normal**, **Hard** or **Expert** above **Play**, in the pause menu or after a match. The level applies to the opponents only. A team wins by eliminating every opponent or by having more athletes left at the end. Draws score nothing. The match ends at two points or after three rounds.
 
 | Action | Control |
 | --- | --- |
@@ -45,7 +45,9 @@ The camera sits inside the mask: a curved lens, the goggle rim, breathing, head 
 
 ## Opponents
 
-The teams use mirrored routes along the sides, through the centre and through the hut. Bots crouch, peek through an opening, fire bursts of up to three shots and return to cover. They may dive back into shelter, or drop to the ground when caught in the open. Field of view, line of fire, last sightings and the rough position of sounds guide their decisions. Each role starts to press forward at a different time. Skill changes perception, reaction, accuracy and how well they lead a moving target.
+Bots read the arena instead of following fixed routes. Each one looks for cover that hides its whole body from every opponent it knows about, keeps a view and is not taken by a team mate, then peeks, fires a burst and hides again. From Normal upwards they call out sightings after a short delay, keep fire on a place where someone has hidden, and prefer cover that opens a second angle. Paths avoid ground that opponents can see.
+
+They only know what they see or hear. Running is heard from afar, crouching almost never. Balls that pass close make a bot duck, aim worse and look for shelter. Aim starts with an error that shrinks while the target stays in view. The level changes reaction, accuracy, sight, hearing, nerve, teamwork and how many bots may fire at one player at once.
 
 ## Rendering
 
@@ -61,10 +63,10 @@ Every profile uses the same HDR pipeline. **High** keeps the screen resolution, 
 
 - The image is computed in linear HDR. The end of the pipeline applies automatic exposure, lens distortion, motion blur, restrained bloom, an AgX curve, adaptive sharpening and grain.
 - Indirect light comes from a grid of spherical-harmonic probes, computed outside the game by [tools/bake](tools/bake) with one sun bounce and canopy shade. Run `arena.ts` and `probes.py` again if you change walls or trees.
-- The sun uses two stable shadow cascades with [PCSS](https://developer.download.nvidia.com/shaderlibrary/docs/shadow_PCSS.pdf): one follows the camera and the other covers the arena. Occlusion, contact shadows and volumetric fog are computed at half resolution.
+- The sun uses two stable shadow cascades with [PCSS](https://developer.download.nvidia.com/shaderlibrary/docs/shadow_PCSS.pdf): one follows the camera and the other covers the arena. Occlusion, one bounce of light from nearby surfaces, contact shadows and volumetric fog are computed at half resolution.
 - A depth prepass settles cut-outs and transitions, so each pixel is lit only once.
 - Temporal antialiasing uses per-object motion vectors, including wind, athletes and first-person equipment.
-- Trunk and crown detail are selected together. Each tree ranges from about 3,300 to 26,000 triangles depending on species and distance. Detail changes use a dithered transition. The same wind deformation is applied to the image and the shadow map.
+- Trunk and crown detail are selected together. Each tree ranges from about 1,800 to 44,000 triangles depending on the model and distance. Detail changes use a dithered transition. The same wind deformation is applied to the image and the shadow map.
 - Sculpted equipment has a near and a far mesh. Its vertices carry baked occlusion and edge wear, which the shader uses for dust, scuffs and bare metal.
 - The uniform is deformed on the GPU by a palette of 24 joints. Locomotion cycles follow the distance travelled. Inverse kinematics guides elbows and knees, including crouching, diving, crawling and reloading.
 
@@ -81,13 +83,15 @@ PASSIVE=1 npx tsx tests/balance.ts 36 1
 
 The first command runs the simulation tests. The second checks TypeScript and builds the static distribution in dist. The browser tests need a local Chrome with WebGPU and use Playwright. With MATCH=1 they wait for the match to end, start a rematch and check the return to the menu.
 
-The balance run uses 120-second rounds, 84 m/s and repeatable seeds. Its arguments are the number of rounds and the skill levels to test (0, 1 or 2). The simulated player advances through the centre, stops and aims at the first visible opponent ahead, with a 410 ms delay when changing target. PASSIVE=1 leaves the player still. These runs help detect regressions and do not estimate real players' win rate.
+The balance run uses 120-second rounds, 84 m/s and repeatable seeds. Its arguments are the number of rounds and the levels to test (0 to 3). The simulated player advances through the centre, stops and aims at the first visible opponent ahead, with a 410 ms delay when changing target. PASSIVE=1 leaves the player still. These runs help detect regressions and do not estimate real players' win rate.
+
+`node tools/visual/listen.mjs round.wav --seed 7 --level 2` renders the sound of a simulated round to a file and reports its loudness.
 
 To record another round, pick a seed with `npx tsx tools/visual/scout.ts 0 100` and pass it to `node tools/visual/record.mjs media/clip.mp4 --seed N`. This needs ffmpeg.
 
 ## Limits of this version
 
-The arena is flat. Trunks, spools and bodies use simplified collision volumes, and flat decals can run past corners. Animation combines clips with procedural poses. Audio is synthesised. Reflections combine screen space with the environment panorama. Indirect light is fixed and does not react to moving objects. The cover art is a still image, with particles and a live 3D preview of the arena.
+The arena is flat. Trunks, spools and bodies use simplified collision volumes, and flat decals can run past corners. Animation combines clips with procedural poses. Bots do not speak. Sound is dulled by walls but does not bend around them. Reflections combine screen space with the environment panorama. Indirect light is fixed and does not react to moving objects. The cover art is a still image, with particles and a live 3D preview of the arena.
 
 This version covers offline elimination in Woodland. Other maps and modes, multiplayer, progression, customisation, a generic ECS and native apps are outside this stage.
 

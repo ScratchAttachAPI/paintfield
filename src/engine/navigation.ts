@@ -4,6 +4,8 @@ import { trace, type Box } from './physics'
 export class Navigation {
   nodes: V[] = []
   links: number[][] = []
+  // Nodes beside something tall and wide enough to hide a crouching player.
+  cover: number[] = []
   constructor(
     private boxes: Box[],
     width: number,
@@ -30,7 +32,61 @@ export class Navigation {
             this.links[i].push(j)
           }
         }
+        for (const b of boxes) {
+          const top = b.p[1] + b.half[1]
+          if (top < 1.1 || top > 5 || b.p[1] - b.half[1] > 0.4) continue
+          if (Math.max(b.half[0], b.half[2]) < 0.55) continue
+          const dx = Math.max(0, Math.abs(x - b.p[0]) - b.half[0]),
+            dz = Math.max(0, Math.abs(z - b.p[2]) - b.half[2])
+          if (Math.hypot(dx, dz) < 1.02) {
+            this.cover.push(i)
+            break
+          }
+        }
       }
+  }
+  // Cheapest route when some ground is dangerous: danger adds metres to a node.
+  safest(from: V, to: V, danger: (p: V) => number) {
+    const start = this.nearest(from),
+      end = this.nearest(to),
+      cost = new Float64Array(this.nodes.length).fill(Infinity),
+      price = new Float64Array(this.nodes.length).fill(-1),
+      prev = new Int32Array(this.nodes.length).fill(-1),
+      goal = this.nodes[end]
+    // Buckets of a quarter metre are precise enough and need no heap.
+    const buckets: number[][] = [[start]]
+    cost[start] = 0
+    prev[start] = start
+    for (let k = 0; k < buckets.length; k++) {
+      const list = buckets[k]
+      if (!list) continue
+      for (let n = 0; n < list.length; n++) {
+        const a = list[n]
+        if (a === end) {
+          k = buckets.length
+          break
+        }
+        const p = this.nodes[a]
+        if (Math.floor((cost[a] + this.gap(p, goal)) * 4) < k) continue
+        for (const b of this.links[a]) {
+          const q = this.nodes[b]
+          if (price[b] < 0) price[b] = danger(q)
+          const c = cost[a] + Math.hypot(p[0] - q[0], p[2] - q[2]) + price[b]
+          if (c >= cost[b] - 1e-9) continue
+          cost[b] = c
+          prev[b] = a
+          const slot = Math.max(k, Math.floor((c + this.gap(q, goal)) * 4))
+          ;(buckets[slot] ??= []).push(b)
+        }
+      }
+    }
+    const route: V[] = []
+    if (prev[end] < 0) return route
+    for (let a = end; a !== start; a = prev[a]) route.push(this.nodes[a])
+    return route.reverse()
+  }
+  private gap(a: V, b: V) {
+    return Math.hypot(a[0] - b[0], a[2] - b[2])
   }
   private nearest(p: V) {
     let best = 0,
