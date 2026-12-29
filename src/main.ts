@@ -21,7 +21,7 @@ audio.perches = perches
 audio.blocked = (from, to) => !!trace(from, sub(to, from), boxes, 0.02)
 const input: Controls = { keys: new Set(), fire: false, aim: false }
 const defaults = {
-  quality: 1,
+  quality: /\bCrOS\b/.test(navigator.userAgent) ? 3 : 1,
   sensitivity: 40,
   volumeLevel: 68,
   stats: 0,
@@ -41,6 +41,8 @@ try {
   )
 } catch {}
 if (!levels[prefs.difficulty]) prefs.difficulty = defaults.difficulty
+if (![0, 1, 2, 3].includes(prefs.quality)) prefs.quality = defaults.quality
+const lowQuality = prefs.quality === 3
 let match: Match | undefined,
   visuals = new Visuals(),
   paused = false,
@@ -76,7 +78,7 @@ function settings() {
   )
   if (renderer) {
     renderer.quality = prefs.quality
-    renderer.scale = [0.69, 0.91, 1][prefs.quality]
+    renderer.scale = [0.69, 0.91, 1, 0.18][prefs.quality]
   }
 }
 // The match reads the same settings, so a new level also applies after a pause.
@@ -97,7 +99,22 @@ for (const key of Object.keys(defaults) as (keyof typeof defaults)[]) {
   }
   readout()
   field.oninput = () => {
-    prefs[key] = field.type === 'checkbox' ? +field.checked : +field.value
+    const value = field.type === 'checkbox' ? +field.checked : +field.value
+    if (key === 'quality' && (value === 3) !== lowQuality) {
+      if (
+        !confirm(
+          'Changing to or from Super Duper Duper Low reloads the graphics resources and ends the current match. Continue?',
+        )
+      ) {
+        field.value = String(prefs[key])
+        return
+      }
+      prefs[key] = value
+      settings()
+      location.reload()
+      return
+    }
+    prefs[key] = value
     if (key === 'volumeLevel') prefs.muted = 0
     readout()
     settings()
@@ -175,7 +192,11 @@ function fail(reason: unknown) {
 }
 const ready = (async () => {
   await document.fonts.load('800 24px "Barlow Condensed"')
-  renderer = await Renderer.create(canvas, materials())
+  renderer = await Renderer.create(
+    canvas,
+    () => materials(lowQuality),
+    lowQuality,
+  )
   settings()
 })().catch(fail)
 canvas.addEventListener('gpulost', () =>

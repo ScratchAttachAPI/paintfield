@@ -32,6 +32,7 @@ fn unoct(e:vec2f)->vec3f{
 }
 struct Half { @location(0) occ:vec4f, @location(1) fog:vec4f, @location(2) bounce:vec4f }
 fn lit(p:vec3f)->f32{
+ if(cam.quality<-.5){return 1.;}
  let q=sunClip(p,0);
  if(max(abs(q.x),abs(q.y))<.98){return textureSampleCompareLevel(shadow,pcf,q.xy*vec2f(.5,-.5)+.5,0,q.z-.0002);}
  let r=sunClip(p,1);
@@ -213,6 +214,9 @@ fn hit(p:vec3f,r:vec3f,grain:f32)->vec4f{
  }
  return vec4f(max(color,vec3f(0.))*fog.a+fog.rgb,1.);
 }
+@fragment fn fast(v:Quad)->@location(0) vec4f{
+ return textureSampleLevel(src,lin,v.uv,0.);
+}
 // Dust motes near the camera, visible only where sunlight reaches them.
 struct Mote { @builtin(position) p:vec4f, @location(0) uv:vec2f, @location(1) @interpolate(flat) light:vec3f, @location(2) z:f32 }
 @vertex fn moteVS(@builtin(vertex_index) k:u32,@builtin(instance_index) i:u32)->Mote{
@@ -338,6 +342,13 @@ fn rim(uv:vec2f)->Rim{
  return Rim((r-1.)*.5,q);
 }
 @fragment fn present(v:Quad)->@location(0) vec4f{
+ if(cam.quality<-.5){
+  let q=v.uv-.5;
+  let uv=.5+q*(1.+cam.lens.x*.15*dot(q,q));
+  let color=textureSampleLevel(src,lin,uv,0.).rgb;
+  let film=agx(color*vec3f(.965,1.,1.065)*1.62);
+  return vec4f(film*(1.-.18*dot(q,q))+(dither(v.p.xy)-.5)*.006,1.);
+ }
  let size=vec2f(textureDimensions(src));let px=1./size;
  let grain=dither(v.p.xy);let helmet=cam.visor.x;
  let uv=bend(v.uv);

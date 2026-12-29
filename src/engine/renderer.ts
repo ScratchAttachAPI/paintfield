@@ -56,14 +56,22 @@ export class Renderer {
   instances = 0
   scale = 1
   quality = 1
-  static async create(canvas: HTMLCanvasElement, bitmaps: Promise<Surfaces>) {
-    const adapter = await navigator.gpu?.requestAdapter({
-      powerPreference: 'high-performance',
-    })
+  static async create(
+    canvas: HTMLCanvasElement,
+    bitmaps: () => Promise<Surfaces>,
+    lowQuality = false,
+  ) {
+    const adapter =
+      (await navigator.gpu?.requestAdapter({
+        powerPreference: 'low-power',
+      })) ??
+      (await navigator.gpu?.requestAdapter({
+        powerPreference: 'high-performance',
+      }))
     const context = canvas.getContext('webgpu')
     if (!adapter || !context)
       throw Error(
-        'WebGPU is unavailable. Open the game in Chrome with graphics acceleration, on localhost or HTTPS.',
+        'WebGPU is unavailable. On a Chromebook, update ChromeOS and use Chrome on a WebGPU-enabled device. The game also needs a secure context such as localhost or HTTPS.',
       )
     const device = await adapter.requestDevice()
     const r = new Renderer(canvas, device, context)
@@ -78,19 +86,19 @@ export class Renderer {
     if (errors.length)
       throw Error(errors.map((m) => m.lineNum + ': ' + m.message).join('\n'))
     const [surfaces, meshes, skin] = await Promise.all([
-      bitmaps,
+      bitmaps(),
       shapes(),
       fetch('/assets/athlete.skin').then((r) => r.arrayBuffer()),
     ])
-    const sky = uploadSky(device, surfaces.sky).createView()
+    const sky = uploadSky(device, surfaces.sky, lowQuality).createView()
     const textures = [
-      upload(device, surfaces.bigA, true),
-      upload(device, surfaces.bigB, false),
-      upload(device, surfaces.smallA, true),
-      upload(device, surfaces.smallB, false),
+      upload(device, surfaces.bigA, true, lowQuality),
+      upload(device, surfaces.bigB, false, lowQuality),
+      upload(device, surfaces.smallA, true, lowQuality),
+      upload(device, surfaces.smallB, false, lowQuality),
     ].map((t) => t.createView({ dimension: '2d-array' }))
-    const probes = uploadProbes(device, surfaces.probes)
-    const noise = uploadNoise(device).createView()
+    const probes = uploadProbes(device, surfaces.probes, lowQuality)
+    const noise = uploadNoise(device, lowQuality).createView()
     const tiled = device.createSampler({
       minFilter: 'linear',
       magFilter: 'linear',
@@ -235,7 +243,7 @@ export class Renderer {
         },
       })
     ;[r.suns, r.pre, r.main, r.decal, r.sky, r.post] = await Promise.all([
-      Promise.all([sun('nearVS'), sun('farVS')]),
+        lowQuality ? Promise.resolve([]) : Promise.all([sun('nearVS'), sun('farVS')]),
       device.createRenderPipelineAsync({
         layout,
         vertex: { module, entryPoint: 'vs', buffers },
@@ -264,6 +272,7 @@ export class Renderer {
         r.uniform,
         { 5: r.compare, 10: sky, 13: noise, 14: tiled },
         format,
+        lowQuality,
       ),
     ])
     const err = await device.popErrorScope()
@@ -335,7 +344,7 @@ export class Renderer {
     const height = preview
       ? 252
       : Math.round((width * innerHeight) / innerWidth)
-    const size = [1536, 2048, 3072][this.quality]
+    const size = [1536, 2048, 3072, 1][this.quality]
     this.resize(width, height, size)
     const { eye, yaw, pitch, fov } = camera,
       ratio = width / height,
@@ -367,7 +376,7 @@ export class Renderer {
         ...y,
         ratio,
         ...z,
-        this.quality,
+        this.quality === 3 ? -1 : this.quality,
         ...light,
         width,
         ...lx,
@@ -426,13 +435,14 @@ export class Renderer {
     }
     this.lastItems = moving
     base = 0
-    const detail = preview ? 0.72 : [0.6, 1.1, 1.75][this.quality]
-    const reach = [0.8, 1.15, 1.6][this.quality]
+    const detail = preview ? 0.72 : [0.6, 1.1, 1.75, 0.25][this.quality]
+    const reach = [0.8, 1.15, 1.6, 0.45][this.quality]
     for (const scene of scenes) {
       for (const item of scene.items) {
         if (item.palette !== undefined) item.data[11] = base + item.palette
         // Shadows always use the coarse level, so they never change with distance.
         if (
+          this.quality !== 3 &&
           item.shadow &&
           Math.abs(item.p[0]) <= 32 &&
           Math.abs(item.p[2]) <= 32
@@ -465,7 +475,7 @@ export class Renderer {
       limitY = Math.hypot(1, t)
     const enc = device.createCommandEncoder()
     let offset = 0
-    for (const layer of [0, 1, -1]) {
+    for (const layer of this.quality === 3 ? [-1] : [0, 1, -1]) {
       const shadow = layer >= 0
       const pass = enc.beginRenderPass({
         colorAttachments: shadow
@@ -546,7 +556,8 @@ export class Renderer {
     this.post.run(
       enc,
       context.getCurrentTexture().createView(),
-      preview ? 0 : [0, 260, 420][this.quality],
+      preview ? 0 : [0, 260, 420, 0][this.quality],
+      this.quality === 3,
     )
     this.instances = offset
     device.queue.writeBuffer(this.buffer, 0, this.data, 0, offset * STRIDE)

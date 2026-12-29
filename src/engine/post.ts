@@ -34,6 +34,7 @@ export class Post {
     uniform: GPUBuffer,
     shared: Record<number, Resource>,
     format: GPUTextureFormat,
+    lowQuality = false,
   ) {
     const post = new Post(device, uniform, shared)
     const module = device.createShaderModule({ code: common + source })
@@ -63,26 +64,35 @@ export class Post {
         }),
       }
     }
-    await Promise.all([
-      make('half', [0, 2, 3, 4, 5, 6, 13, 14], [
-        { format: 'rgba8unorm' },
-        { format: HDR },
-        { format: HDR },
-      ]),
-      make('compose', [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 15], [{ format: HDR }]),
-      make(
-        'mote',
-        [0, 2, 4, 5],
-        [{ format: HDR, blend: { color: add, alpha: add } }],
-        'moteVS',
-        'triangle-strip',
-      ),
-      make('resolve', [0, 1, 2, 6, 7, 12], [{ format: HDR }]),
-      make('down', [1, 6], [{ format: HDR }]),
-      make('up', [1, 6], [{ format: HDR, blend: { color: mix, alpha: add } }]),
-      make('meter', [0, 1, 6, 7], [{ format: 'r16float' }]),
+    const simple = [
       make('present', [0, 1, 6, 7, 9, 12, 13, 14], [{ format }]),
-    ])
+    ]
+    const quality = lowQuality
+      ? [make('fast', [1, 6], [{ format: HDR }])]
+      : [
+          make('half', [0, 2, 3, 4, 5, 6, 13, 14], [
+            { format: 'rgba8unorm' },
+            { format: HDR },
+            { format: HDR },
+          ]),
+          make('compose', [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 15], [
+            { format: HDR },
+          ]),
+          make(
+            'mote',
+            [0, 2, 4, 5],
+            [{ format: HDR, blend: { color: add, alpha: add } }],
+            'moteVS',
+            'triangle-strip',
+          ),
+          make('resolve', [0, 1, 2, 6, 7, 12], [{ format: HDR }]),
+          make('down', [1, 6], [{ format: HDR }]),
+          make('up', [1, 6], [
+            { format: HDR, blend: { color: mix, alpha: add } },
+          ]),
+          make('meter', [0, 1, 6, 7], [{ format: 'r16float' }]),
+        ]
+    await Promise.all([...simple, ...quality])
     return post
   }
   resize(
@@ -167,7 +177,22 @@ export class Post {
     pass.draw(count, instances)
     pass.end()
   }
-  run(enc: GPUCommandEncoder, screen: GPUTextureView, motes: number) {
+  run(
+    enc: GPUCommandEncoder,
+    screen: GPUTextureView,
+    motes: number,
+    lowQuality = false,
+  ) {
+    if (lowQuality) {
+      this.draw(enc, 'fast', ['lit'], { 6: 'color' })
+      this.draw(enc, 'present', [screen], {
+        6: 'lit',
+        7: 'lit',
+        9: 'light0',
+        12: 'motion',
+      })
+      return
+    }
     const now = 'history' + this.flip,
       old = 'history' + (1 - this.flip)
     this.flip = 1 - this.flip

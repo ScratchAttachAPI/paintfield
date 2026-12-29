@@ -3,7 +3,7 @@ import { random } from '../engine/math'
 // Layer order is shared with world.wgsl.
 const ground = ['litter', 'moss', 'dirt', 'mud']
 const built = ['boards', 'trunk0', 'concrete', 'timber', 'trunk1', 'uniform3']
-export async function materials() {
+export async function materials(lowQuality = false) {
   const big = [...ground, ...built]
   const plants = [
     'fern_02.webp',
@@ -27,17 +27,20 @@ export async function materials() {
     'leather',
     'webbing',
   ]
-  const [sky, probes, bigA, bigB, cut, propA, propB, scanA, scanB] = await Promise.all([
-    bitmap('sky-hdr.avif'),
-    fetch('/assets/probes.bin').then((r) => r.arrayBuffer()),
-    Promise.all(big.map((n) => bitmap(n + '-a.avif'))),
-    Promise.all(big.map((n) => bitmap(n + '-b.avif'))),
-    Promise.all(plants.map(bitmap)),
-    Promise.all(props.map((n) => bitmap(n + '-a.avif'))),
-    Promise.all(props.map((n) => bitmap(n + '-b.avif'))),
-    Promise.all(scans.map((n) => bitmap(n + '-a.avif'))),
-    Promise.all(scans.map((n) => bitmap(n + '-b.avif'))),
-  ])
+  const [sky, probes, bigA, bigB, cut, propA, propB, scanA, scanB] =
+    await Promise.all([
+      bitmap('sky-hdr.avif', lowQuality),
+      lowQuality
+        ? new ArrayBuffer(24)
+        : fetch('/assets/probes.bin').then((r) => r.arrayBuffer()),
+      Promise.all(big.map((n) => bitmap(n + '-a.avif', lowQuality))),
+      Promise.all(big.map((n) => bitmap(n + '-b.avif', lowQuality))),
+      Promise.all(plants.map((n) => bitmap(n, lowQuality))),
+      Promise.all(props.map((n) => bitmap(n + '-a.avif', lowQuality))),
+      Promise.all(props.map((n) => bitmap(n + '-b.avif', lowQuality))),
+      Promise.all(scans.map((n) => bitmap(n + '-a.avif', lowQuality))),
+      Promise.all(scans.map((n) => bitmap(n + '-b.avif', lowQuality))),
+    ])
   const stencil = surface()
   stencil.font = '800 202px "Barlow Condensed"'
   stencil.textAlign = 'center'

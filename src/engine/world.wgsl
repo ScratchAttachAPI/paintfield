@@ -203,6 +203,7 @@ fn pcss(p:vec3f,n:vec3f,phase:f32,cheap:bool,layer:i32)->f32{
  return sum/f32(count);
 }
 fn visibility(p:vec3f,n:vec3f,phase:f32,cheap:bool)->f32{
+ if(cam.quality<-.5){return 1.;}
  let a=abs(sunClip(p,0).xy);
  let k=smoothstep(.84,.97,max(a.x,a.y));
  var s=1.;
@@ -614,6 +615,14 @@ fn paint(uv:vec2f,s:f32,age:f32)->Paint{
  let nv=clamp(abs(dot(n,v)),.02,1.);
  let raw=dot(n,l);
  let nl=clamp(raw,0.,1.);
+ if(cam.quality<-.5){
+  var o:Lit;
+  o.color=vec4f(albedo*(.18+.62*nl)*SUN*.32,0.);
+  o.ambient=vec4f(0.);
+  o.surface=vec4f(oct(n),rough,0.);
+  o.motion=vec2f(0.);
+  return o;
+ }
  let nh=max(dot(n,h),0.);
  let a2=alpha*alpha;
  let den=nh*nh*(a2-1.)+1.;

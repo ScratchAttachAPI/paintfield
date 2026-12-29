@@ -10,7 +10,7 @@ It runs in the browser on a graphics engine written from scratch in TypeScript a
 
 ## How to play
 
-Use Chrome with graphics acceleration, a mouse and a keyboard. The project was tested on Apple Silicon. For a clean install, use Node.js 24 and the commands below.
+Use Chrome with graphics acceleration, a mouse and a keyboard. The project was tested on Apple Silicon. Chromebooks need a current ChromeOS version with WebGPU enabled; they start in the lowest graphics preset. For a clean install, use Node.js 24 and the commands below.
 
 ```sh
 npm ci
@@ -51,7 +51,7 @@ They only know what they see or hear. Running is heard from afar, crouching almo
 
 ## Rendering
 
-Every profile uses the same HDR pipeline. **High** keeps the screen resolution, up to 1920 pixels wide, with 3072-pixel shadows and more samples. **Balanced** uses dynamic resolution and 2048-pixel shadows. **Performance** lowers the resolution, uses 1536-pixel shadows and turns off screen-space reflections. The performance option shows FPS, internal resolution and drawn instances, including the shadow pass.
+**High** keeps the screen resolution, up to 1920 pixels wide, with 3072-pixel shadows and more samples. **Balanced** uses dynamic resolution and 2048-pixel shadows. **Performance** lowers the resolution, uses 1536-pixel shadows and turns off screen-space reflections. **Super Duper Duper Low** renders at 18% scale with 256-pixel textures and no texture mipmaps or shadow passes. It uses simplified diffuse lighting, skips ambient occlusion, volumetric fog, reflections, temporal accumulation and bloom, and retains tone mapping, a subtle vignette and film grain. Switching into or out of this preset reloads graphics resources. Performance and super-low options show FPS, internal resolution and drawn instances.
 
 - [Engine](src/engine) holds vector maths, mesh preparation, texture and mipmap loading, WebGPU rendering, WGSL shaders, navigation, collisions and spatial audio.
 - [Game](src/game) defines the arena, rules, bot behaviour, model assembly, animation, helmet camera, HUD and sounds.
@@ -81,7 +81,7 @@ npx tsx tests/balance.ts 64 1
 PASSIVE=1 npx tsx tests/balance.ts 36 1
 ```
 
-The first command runs the simulation tests. The second checks TypeScript and builds the static distribution in dist. The browser tests need a local Chrome with WebGPU and use Playwright. With MATCH=1 they wait for the match to end, start a rematch and check the return to the menu.
+The first command runs the simulation tests. The second checks TypeScript and builds the static distribution in dist, including a self-contained `dist/index.html` with the app and its assets embedded. The browser tests need a local Chrome with WebGPU and use Playwright. With MATCH=1 they wait for the match to end, start a rematch and check the return to the menu.
 
 The balance run uses 120-second rounds, 84 m/s and repeatable seeds. Its arguments are the number of rounds and the levels to test (0 to 3). The simulated player advances through the centre, stops and aims at the first visible opponent ahead, with a 410 ms delay when changing target. PASSIVE=1 leaves the player still. These runs help detect regressions and do not estimate real players' win rate.
 

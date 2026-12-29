@@ -1,10 +1,31 @@
-export async function bitmap(name: string) {
+let activeDecodes = 0
+const decodeWaiters: (() => void)[] = []
+async function limitConcurrentDecodes() {
+  if (activeDecodes < 4) {
+    activeDecodes++
+    return
+  }
+  await new Promise<void>((resolve) => decodeWaiters.push(resolve))
+}
+function releaseDecode() {
+  const next = decodeWaiters.shift()
+  if (next) next()
+  else activeDecodes--
+}
+
+export async function bitmap(name: string, lowQuality = false) {
   const r = await fetch('/assets/' + name)
   if (!r.ok) throw Error(name)
-  return createImageBitmap(await r.blob(), {
-    colorSpaceConversion: 'none',
-    premultiplyAlpha: 'none',
-  })
+  if (lowQuality) await limitConcurrentDecodes()
+  try {
+    return await createImageBitmap(await r.blob(), {
+      colorSpaceConversion: 'none',
+      premultiplyAlpha: 'none',
+      ...(lowQuality ? { resizeWidth: 256, resizeQuality: 'low' as const } : {}),
+    })
+  } finally {
+    if (lowQuality) releaseDecode()
+  }
 }
 export function surface(n = 1024) {
   const c = document.createElement('canvas')
@@ -71,9 +92,10 @@ function mipmaps(
   device.queue.submit([enc.finish()])
 }
 // Smooth value noise with 64 cells across, evaluated once on the GPU.
-export function uploadNoise(device: GPUDevice) {
+export function uploadNoise(device: GPUDevice, lowQuality = false) {
+  const size = lowQuality ? 256 : 1024
   const texture = device.createTexture({
-    size: [1024, 1024],
+    size: [size, size],
     format: 'r16float',
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   })
@@ -84,7 +106,7 @@ export function uploadNoise(device: GPUDevice) {
 fn hash(c:vec2f)->f32{let p=c-64.*floor(c/64.);
  var q=fract(vec3f(p.xyx)*vec3f(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 @fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f{
- let q=p.xy/16.;let i=floor(q);let f=fract(q);let u=f*f*f*(f*(f*6.-15.)+10.);
+ let q=p.xy/${size / 64}.;let i=floor(q);let f=fract(q);let u=f*f*f*(f*(f*6.-15.)+10.);
  return vec4f(mix(mix(hash(i),hash(i+vec2f(1,0)),u.x),mix(hash(i+vec2f(0,1)),hash(i+1.),u.x),u.y));}`,
   })
   const pipe = device.createRenderPipeline({
@@ -113,28 +135,47 @@ export function upload(
   device: GPUDevice,
   images: (HTMLCanvasElement | ImageBitmap)[],
   color: boolean,
+  lowQuality = false,
 ) {
   const { width, height } = images[0]
+  const targetWidth = lowQuality ? Math.min(width, 256) : width
+  const targetHeight = lowQuality ? Math.min(height, 256) : height
   const format = color ? 'rgba8unorm-srgb' : 'rgba8unorm'
   const texture = device.createTexture({
-    size: [width, height, images.length],
+    size: [targetWidth, targetHeight, images.length],
     format,
-    mipLevelCount: 1 + Math.floor(Math.log2(Math.min(width, height))),
+    mipLevelCount: lowQuality
+      ? 1
+      : 1 + Math.floor(Math.log2(Math.min(width, height))),
     usage: usage(),
   })
   images.forEach((source, i) => {
+    let copy: HTMLCanvasElement | ImageBitmap = source
+    if (source.width !== targetWidth || source.height !== targetHeight) {
+      const canvas = document.createElement('canvas')
+      canvas.width = targetWidth
+      canvas.height = targetHeight
+      const context = canvas.getContext('2d')
+      if (!context) throw Error('Could not prepare a texture for upload.')
+      context.drawImage(source, 0, 0, targetWidth, targetHeight)
+      copy = canvas
+    }
     device.queue.copyExternalImageToTexture(
-      { source },
+      { source: copy },
       { texture, origin: [0, 0, i] },
-      [width, height],
+      [targetWidth, targetHeight],
     )
     if (source instanceof ImageBitmap) source.close()
   })
-  mipmaps(device, texture, format)
+  if (!lowQuality) mipmaps(device, texture, format)
   return texture
 }
 // The panorama stores colour divided by a smooth gain, with the gain in alpha.
-export function uploadSky(device: GPUDevice, source: ImageBitmap) {
+export function uploadSky(
+  device: GPUDevice,
+  source: ImageBitmap,
+  lowQuality = false,
+) {
   const size = [source.width, source.height]
   const raw = device.createTexture({
     size,
@@ -146,7 +187,7 @@ export function uploadSky(device: GPUDevice, source: ImageBitmap) {
   const texture = device.createTexture({
     size,
     format: 'rgba16float',
-    mipLevelCount: 1 + Math.floor(Math.log2(size[1])),
+    mipLevelCount: lowQuality ? 1 : 1 + Math.floor(Math.log2(size[1])),
     usage: usage(),
   })
   const module = device.createShaderModule({
@@ -181,13 +222,17 @@ export function uploadSky(device: GPUDevice, source: ImageBitmap) {
   pass.draw(3)
   pass.end()
   device.queue.submit([enc.finish()])
-  mipmaps(device, texture, 'rgba16float')
+  if (!lowQuality) mipmaps(device, texture, 'rgba16float')
   return texture
 }
 // Three volumes, one per colour channel, holding first-order SH.
-export function uploadProbes(device: GPUDevice, data: ArrayBuffer) {
-  const size = [33, 6, 45],
-    bytes = 33 * 6 * 45 * 8
+export function uploadProbes(
+  device: GPUDevice,
+  data: ArrayBuffer,
+  lowQuality = false,
+) {
+  const size = lowQuality ? [1, 1, 1] : [33, 6, 45]
+  const bytes = size[0] * size[1] * size[2] * 8
   return [0, 1, 2].map((i) => {
     const texture = device.createTexture({
       size,
@@ -197,8 +242,12 @@ export function uploadProbes(device: GPUDevice, data: ArrayBuffer) {
     })
     device.queue.writeTexture(
       { texture },
-      data,
-      { offset: i * bytes, bytesPerRow: 33 * 8, rowsPerImage: 6 },
+      lowQuality ? new Uint16Array(4) : data,
+      {
+        offset: lowQuality ? 0 : i * bytes,
+        bytesPerRow: size[0] * 8,
+        rowsPerImage: size[1],
+      },
       size,
     )
     return texture
